@@ -253,6 +253,21 @@
     });
   }
 
+  // Durée ou heure modifiée : toutes les étapes suivantes avancent ou reculent d'autant (les pauses entre deux
+  // étapes sont gardées). Les étapes sans heure se recalculent déjà toutes seules.
+  function decaler(idx, avant) {
+    if (idx < 0) return;
+    var delta = horaires()[idx].fin - avant[idx].fin;
+    if (!delta) return;
+    var champs = list.querySelectorAll('[data-k="debut"]');
+    for (var j = idx + 1; j < state.etapes.length; j++) {
+      var ej = state.etapes[j], d = toMin(ej.debut);
+      if (d === null) continue;
+      ej.debut = fmtInput(d + delta);
+      if (champs[j]) champs[j].value = ej.debut;
+    }
+  }
+
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function fmtIcc(m) { m = ((m % 1440) + 1440) % 1440; return pad2(Math.floor(m / 60)) + "H" + pad2(m % 60); }
 
@@ -342,7 +357,9 @@
         inp.value = e[k] == null ? "" : e[k];
         if (k === "personne" && e.role_id && AFFECT[e.role_id]) inp.placeholder = AFFECT[e.role_id] + " (planning)";
         inp.addEventListener("input", function () {
+          var avant = (k === "duree" || k === "debut") ? horaires() : null;
           e[k] = k === "duree" ? (parseInt(inp.value, 10) || 0) : k === "role_id" ? (inp.value ? parseInt(inp.value, 10) : null) : inp.value;
+          if (avant) decaler(state.etapes.indexOf(e), avant);
           if (k === "role_id") { var p = li.querySelector('[data-k="personne"]'); p.placeholder = e.role_id && AFFECT[e.role_id] ? AFFECT[e.role_id] + " (planning)" : "Responsable"; }
           changed();
         });

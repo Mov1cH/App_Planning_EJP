@@ -1273,6 +1273,27 @@ def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = 
     )
 
 
+def _maj_jour_j_en_cours(db: Session, eglise_id: int, jour: date, data: dict) -> None:
+    """Le jour J garde une copie des étapes : une modification du déroulé (durée, titre, ordre) y est reportée,
+    sans effacer les heures réelles déjà chronométrées."""
+    live = db.query(models.DerouleLive).filter(models.DerouleLive.eglise_id == eglise_id,
+                                               models.DerouleLive.date == jour).first()
+    if not live:
+        return
+    etapes = _etapes_live(db, eglise_id, jour, data)
+    live.etapes = json.dumps([{"titre": e.titre, "personne": e.personne, "duree": e.duree, "debut": e.debut}
+                              for e in etapes], ensure_ascii=False)
+    try:
+        reel = json.loads(live.reel or "[]")
+    except (TypeError, ValueError):
+        reel = []
+    reel = (reel + [{"debut": None, "fin": None, "pause_ms": 0}] * len(etapes))[:len(etapes)]
+    live.reel = json.dumps(reel)
+    if live.index_courant is not None and live.index_courant >= len(etapes):
+        live.index_courant = len(etapes) - 1 if etapes else None
+    live.version = (live.version or 0) + 1
+
+
 @app.post("/deroule")
 def post_deroule(request: Request, corps=Depends(corps_json), db: Session = Depends(get_db),
                  eglise: models.Eglise = Depends(get_current_eglise)):
@@ -1291,6 +1312,7 @@ def post_deroule(request: Request, corps=Depends(corps_json), db: Session = Depe
         db.add(ligne)
     ligne.data = json.dumps(data, ensure_ascii=False)
     ligne.updated_at = datetime.utcnow()
+    _maj_jour_j_en_cours(db, eglise.id, jour, data)
     db.commit()
     envoyee = (corps.get("data") or {}).get("photo") if isinstance(corps.get("data"), dict) else ""
     if envoyee and not data.get("photo"):  # photo refusée (trop lourde / format) : on le dit au lieu de « Enregistré »
