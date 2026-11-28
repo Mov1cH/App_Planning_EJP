@@ -15,3 +15,8 @@ __pycache__/
 .vercel
 .env*
 .env*.local
+
+# Sauvegardes de bases (données personnelles) et paquets téléchargés : jamais dans le dépôt
+*.bak
+*.sqlite
+*.whl

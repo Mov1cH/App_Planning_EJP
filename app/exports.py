@@ -223,12 +223,18 @@ def planning_pdf(nom_eglise: str, planning: PlanningMois, couleur: dict, prochai
     return buf.getvalue()
 
 
+def _cellule_sure(valeur: str) -> str:
+    """Excel / LibreOffice exécutent une cellule qui commence par = + - @ : on la neutralise avec une apostrophe."""
+    return "'" + valeur if valeur[:1] in ("=", "+", "-", "@", "\t", "\r") else valeur
+
+
 def planning_csv(planning: PlanningMois) -> bytes:
     sortie = io.StringIO()
     writer = csv.writer(sortie, delimiter=";")
     writer.writerow(["Rôle"] + [d.strftime("%d/%m/%Y") for d in planning.dimanches])
     for ligne in planning.lignes:
-        writer.writerow([ligne.role.nom] + [", ".join(c.noms) if c.noms else "-" for c in ligne.cellules])
+        writer.writerow([_cellule_sure(ligne.role.nom)]
+                        + [_cellule_sure(", ".join(c.noms)) if c.noms else "-" for c in ligne.cellules])
     return sortie.getvalue().encode("utf-8-sig")
 
 

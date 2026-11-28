@@ -4,7 +4,10 @@ Lancer en local :
     python -m uvicorn main:app --reload
     (ou, accessible depuis un téléphone du même réseau : --host 0.0.0.0 --port 8000)
 """
+import hashlib
+import hmac
 import json
+import secrets
 import os
 import re
 import logging
@@ -57,17 +60,34 @@ templates = Jinja2Templates(directory=str(config.BASE_DIR / "app" / "templates")
 # ---------------------------------------------------------------------------
 # Middlewares
 # ---------------------------------------------------------------------------
+TAILLE_MAX_REQUETE = 3 * 1024 * 1024
+HASH_FACTICE = hash_password(secrets.token_urlsafe(16))
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+       "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob:; "
+       "font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' data: blob: https://cdn.jsdelivr.net; "
+       "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; manifest-src 'self'")
+
+
 @app.middleware("http")
 async def securite(request: Request, call_next):
     # Protection CSRF : un formulaire envoyé depuis un autre site est refusé.
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        origine = request.headers.get("origin") or request.headers.get("referer")
-        if origine:
-            hote_origine = urlparse(origine).netloc
+        # Taille bornée (la photo du déroulé fait < 1,5 Mo) : un corps énorme est refusé avant d'être lu.
+        try:
+            taille = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            taille = 0
+        if taille > TAILLE_MAX_REQUETE:
+            return PlainTextResponse("Requête trop volumineuse.", status_code=413)
+        # Le webhook du Google Sheet (Apps Script, sans navigateur) est protégé par son secret.
+        if request.url.path != "/api/sheet/modification":
+            origine = request.headers.get("origin") or request.headers.get("referer")
             hote = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-            if hote_origine and hote_origine != hote:
+            # Tous les navigateurs actuels envoient Origin (ou Referer) sur un POST : sans eux, on refuse.
+            if not origine or urlparse(origine).netloc != hote:
                 return PlainTextResponse("Requête refusée (origine invalide).", status_code=403)
     response = await call_next(request)
+    response.headers.setdefault("Content-Security-Policy", CSP)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -167,10 +187,21 @@ def redirect(url: str) -> RedirectResponse:
 
 
 def client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    """IP du visiteur. Sur Vercel, x-real-ip / x-forwarded-for sont posés par Vercel (une valeur envoyée par le client
+    est écrasée). Ailleurs, ces en-têtes viennent du client et ne sont pas fiables : on prend l'adresse TCP."""
+    if os.getenv("VERCEL"):
+        ip = request.headers.get("x-real-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if ip:
+            return ip
     return request.client.host if request.client else "inconnu"
+
+
+def lire_jour(valeur) -> date:
+    """« AAAA-MM-JJ » -> date, limitée à 2000-2100 (une date absurde lève ValueError au lieu d'une erreur 500)."""
+    jour = datetime.strptime(str(valeur), "%Y-%m-%d").date()
+    if not 2000 <= jour.year <= 2100:
+        raise ValueError("date hors limites")
+    return jour
 
 
 def nettoyer(valeur: Optional[str]) -> str:
@@ -208,12 +239,24 @@ async def _erreur_serveur(request: Request, exc: Exception):
     return render(request, "error.html", status_code=500, code=500, titre="Une erreur est survenue")
 
 
+def _marque_mdp(eglise: models.Eglise) -> str:
+    """Empreinte courte du mot de passe actuel : une session ouverte avant un changement de mot de passe est refusée."""
+    return hmac.new(config.SECRET_KEY.encode(), (eglise.mot_de_passe_hash or "").encode(), hashlib.sha256).hexdigest()[:20]
+
+
+def ouvrir_session(request: Request, eglise: models.Eglise) -> None:
+    request.session["eglise_id"] = eglise.id
+    request.session["mdp"] = _marque_mdp(eglise)
+
+
 def get_current_eglise(request: Request, db: Session = Depends(get_db)) -> models.Eglise:
     eglise_id = request.session.get("eglise_id")
     if not eglise_id:
         raise NonConnecte()
     eglise = db.get(models.Eglise, eglise_id)
-    if not eglise or not eglise.is_verified:
+    if eglise and request.session.get("mdp") is None:
+        request.session["mdp"] = _marque_mdp(eglise)  # sessions ouvertes avant cette protection
+    if not eglise or not eglise.is_verified or not hmac.compare_digest(request.session.get("mdp", ""), _marque_mdp(eglise)):
         request.session.clear()
         raise NonConnecte()
     request.state.eglise = eglise
@@ -289,7 +332,9 @@ async def post_login(request: Request, email: str = Form(...), mot_de_passe: str
                       erreur="Trop de tentatives. Réessayez dans quelques minutes.")
 
     eglise = trouver_par_email(db, email)
-    valide, nouveau_hash = verify_password(mot_de_passe, eglise.mot_de_passe_hash if eglise else None)
+    # Compte inconnu : on vérifie quand même contre un hash factice (même durée de réponse, pas d'énumération).
+    valide, nouveau_hash = verify_password(mot_de_passe, eglise.mot_de_passe_hash if eglise else HASH_FACTICE)
+    valide = valide and eglise is not None
     if not eglise or not valide:
         login_limiter.hit(ip)
         return render(request, "login.html", status_code=400, email=email, erreur="Email ou mot de passe incorrect.")
@@ -306,7 +351,7 @@ async def post_login(request: Request, email: str = Form(...), mot_de_passe: str
             await _envoyer_code(request, db, eglise)
         flash(request, "Confirmez d'abord votre adresse email avec le code reçu.", "attention")
         return redirect("/verifier")
-    request.session["eglise_id"] = eglise.id
+    ouvrir_session(request, eglise)
     return memoriser_org(redirect("/"), eglise)
 
 
@@ -417,7 +462,7 @@ def post_verifier(request: Request, code: str = Form(...), db: Session = Depends
     eglise.is_verified, eglise.verification_code = True, None
     db.commit()
     request.session.clear()
-    request.session["eglise_id"] = eglise.id
+    ouvrir_session(request, eglise)
     flash(request, "Adresse confirmée. Bienvenue ! Commencez par ajouter vos membres.")
     return memoriser_org(redirect("/membres"), eglise)
 
@@ -447,6 +492,8 @@ def annuler_verification(request: Request):
 
 @app.get("/logout")
 def logout(request: Request):
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return redirect("/")  # lien piégé sur un autre site : on ne déconnecte pas
     request.session.clear()
     return redirect("/login")
 
@@ -631,8 +678,10 @@ def post_modifier_mot_de_passe(
         flash(request, f"Le mot de passe doit contenir au moins {config.MIN_PASSWORD_LENGTH} caractères.", "erreur")
     else:
         eglise.mot_de_passe_hash = hash_password(nouveau_mot_de_passe)
+        eglise.reset_token = None  # un lien de réinitialisation déjà envoyé ne marche plus
         db.commit()
-        flash(request, "Votre mot de passe a été modifié.")
+        ouvrir_session(request, eglise)  # cet appareil reste connecté, les autres sessions sont fermées
+        flash(request, "Votre mot de passe a été modifié. Les autres appareils sont déconnectés.")
     return redirect("/profil")
 
 
@@ -796,7 +845,7 @@ def _parse_dates(valeur: str) -> List[date]:
         if not morceau:
             continue
         try:
-            dates.append(datetime.strptime(morceau, "%Y-%m-%d").date())
+            dates.append(lire_jour(morceau))
         except ValueError:
             continue
     return sorted(set(dates))
@@ -1000,7 +1049,7 @@ def reinitialiser_planning(request: Request, annee: int = Form(...), mois: int =
 def get_modifier_planning(request: Request, date_str: str, role_id: int, db: Session = Depends(get_db),
                           eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date()
+        jour = lire_jour(date_str)
     except ValueError:
         return redirect("/generateur")
     role = possede(db, models.Role, role_id, eglise.id)
@@ -1041,7 +1090,7 @@ def post_modifier_planning(request: Request, date_str: str = Form(...), role_id:
                            membres_ids: List[int] = Form(default=[]), db: Session = Depends(get_db),
                            eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date()
+        jour = lire_jour(date_str)
     except ValueError:
         return redirect("/generateur")
     role = possede(db, models.Role, role_id, eglise.id)
@@ -1105,7 +1154,7 @@ def _deroule_valide(data) -> Optional[dict]:
 def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = Depends(get_db),
                 eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else services.prochain_dimanche()
+        jour = lire_jour(date_str) if date_str else services.prochain_dimanche()
     except ValueError:
         jour = services.prochain_dimanche()
     roles = services.roles_ordonnes(db, eglise.id)
@@ -1165,7 +1214,7 @@ def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = 
 async def post_deroule(request: Request, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     try:
         corps = await request.json()
-        jour = datetime.strptime(str(corps.get("date")), "%Y-%m-%d").date()
+        jour = lire_jour(str(corps.get("date")))
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "erreur": "Données invalides."}, status_code=400)
     data = _deroule_valide(corps.get("data"))
@@ -1178,6 +1227,9 @@ async def post_deroule(request: Request, db: Session = Depends(get_db), eglise: 
     ligne.data = json.dumps(data, ensure_ascii=False)
     ligne.updated_at = datetime.utcnow()
     db.commit()
+    envoyee = (corps.get("data") or {}).get("photo") if isinstance(corps.get("data"), dict) else ""
+    if envoyee and not data.get("photo"):  # photo refusée (trop lourde / format) : on le dit au lieu de « Enregistré »
+        return {"ok": True, "avertissement": "Déroulé enregistré, mais la photo est trop lourde : choisissez-en une plus légère."}
     return {"ok": True}
 
 
@@ -1284,7 +1336,7 @@ def _etat_jour_j(request: Request, db: Session, eglise: models.Eglise, jour: dat
 def get_jour_j(request: Request, date_str: Optional[str] = None, db: Session = Depends(get_db),
                eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else services.prochain_dimanche()
+        jour = lire_jour(date_str) if date_str else services.prochain_dimanche()
     except ValueError:
         jour = services.prochain_dimanche()
     deroule = _deroule_jour_j(db, eglise.id, jour)
@@ -1296,7 +1348,7 @@ def get_jour_j(request: Request, date_str: Optional[str] = None, db: Session = D
 def get_jour_j_etat(request: Request, date_str: str, db: Session = Depends(get_db),
                     eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date()
+        jour = lire_jour(date_str)
     except ValueError:
         return JSONResponse({"ok": False, "erreur": "Date invalide."}, status_code=400)
     return JSONResponse(_etat_jour_j(request, db, eglise, jour))
@@ -1307,7 +1359,7 @@ async def post_jour_j_action(request: Request, db: Session = Depends(get_db),
                              eglise: models.Eglise = Depends(get_current_eglise)):
     try:
         corps = await request.json()
-        jour = datetime.strptime(str(corps.get("date")), "%Y-%m-%d").date()
+        jour = lire_jour(str(corps.get("date")))
         action = str(corps.get("action"))
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "erreur": "Données invalides."}, status_code=400)
@@ -1399,6 +1451,14 @@ def _entier(valeur: Optional[str]) -> Optional[int]:
         return None
 
 
+def _client_sheet(eglise: models.Eglise):
+    """Client Google Sheets SEULEMENT pour l'église reliée au Sheet (SHEET_EGLISE_ID) ; None pour toutes les autres."""
+    eglise_id = os.getenv("SHEET_EGLISE_ID", "")
+    if not eglise_id.isdigit() or int(eglise_id) != eglise.id:
+        return None
+    return sheets_sync.client_depuis_env()
+
+
 def _filet_import_sheet(request: Request, db: Session, eglise: models.Eglise) -> None:
     """Filet de sécurité du webhook : au plus toutes les 10 min, récupère les modifications du Sheet faites sur
     les cultes du mois en cours et du mois précédent. Ne bloque jamais l'affichage des stats."""
@@ -1406,7 +1466,7 @@ def _filet_import_sheet(request: Request, db: Session, eglise: models.Eglise) ->
     etat = db.query(models.SyncEtat).filter(models.SyncEtat.eglise_id == eglise.id).first()
     if etat and etat.dernier_import and datetime.utcnow() - etat.dernier_import < timedelta(minutes=10):
         return
-    client = sheets_sync.client_depuis_env()
+    client = _client_sheet(eglise)
     if client is None:
         return
     aujourd_hui = date.today()
@@ -1465,7 +1525,7 @@ def _exporter_vers_sheet(request: Request, db: Session, client, eglise_id: int, 
 def post_synchroniser_sheet(request: Request, db: Session = Depends(get_db),
                             eglise: models.Eglise = Depends(get_current_eglise)):
     """D'abord récupérer ce qui a été saisi à la main dans le Sheet (avec aperçu), ensuite seulement exporter."""
-    client = sheets_sync.client_depuis_env()
+    client = _client_sheet(eglise)
     if client is None:
         flash(request, "Synchronisation Google Sheet non configurée.", "attention")
         return redirect("/stats")
@@ -1486,7 +1546,7 @@ def post_synchroniser_sheet(request: Request, db: Session = Depends(get_db),
 def get_recuperer_sheet(request: Request, db: Session = Depends(get_db),
                         eglise: models.Eglise = Depends(get_current_eglise)):
     """Aperçu de l'import Sheet -> site : rien n'est modifié tant que ce n'est pas confirmé."""
-    client = sheets_sync.client_depuis_env()
+    client = _client_sheet(eglise)
     if client is None:
         flash(request, "Synchronisation Google Sheet non configurée.", "attention")
         return redirect("/stats")
@@ -1501,7 +1561,7 @@ def get_recuperer_sheet(request: Request, db: Session = Depends(get_db),
 @app.post("/stats/sheet/recuperer/confirmer")
 async def post_confirmer_recuperation(request: Request, db: Session = Depends(get_db),
                                       eglise: models.Eglise = Depends(get_current_eglise)):
-    client = sheets_sync.client_depuis_env()
+    client = _client_sheet(eglise)
     if client is None:
         flash(request, "Synchronisation Google Sheet non configurée.", "attention")
         return redirect("/stats")
@@ -1511,8 +1571,9 @@ async def post_confirmer_recuperation(request: Request, db: Session = Depends(ge
         # On relit le Sheet : c'est son état actuel qui est importé, pas celui de l'aperçu affiché plus tôt.
         items = sheets_sync.preparer_import(db, client, eglise.id)
         n = sheets_sync.appliquer_import(db, eglise.id, items, cles)
-        # Conflits non cochés : c'est la version du site qui est gardée et renvoyée vers le Sheet.
-        sheets_sync.garder_version_site(db, eglise.id, [i for i in items if i.conflit and i.cle not in cles])
+        # Non cochés (conflits ou non) : c'est la version du site qui est gardée et renvoyée vers le Sheet
+        # (la version du Sheet part dans l'historique), sinon le filet la réimporterait 10 min plus tard.
+        sheets_sync.garder_version_site(db, eglise.id, [i for i in items if i.action == "remplacer" and i.cle not in cles])
     except Exception as exc:  # noqa: BLE001
         flash(request, f"Import depuis le Google Sheet impossible : {exc}", "attention")
         return redirect("/stats")
@@ -1523,12 +1584,10 @@ async def post_confirmer_recuperation(request: Request, db: Session = Depends(ge
 def _eglise_du_sheet(db: Session) -> Optional[models.Eglise]:
     """L'église dont le pointage est relié au Google Sheet : SHEET_EGLISE_ID si défini, sinon celle qui a le
     plus de cultes pointés (une seule église utilise la synchro aujourd'hui)."""
-    eglise_id = os.getenv("SHEET_EGLISE_ID")
-    if eglise_id and eglise_id.isdigit():
-        return db.query(models.Eglise).filter(models.Eglise.id == int(eglise_id)).first()
-    ligne = (db.query(models.Culte.eglise_id, func.count(models.Culte.id))
-             .group_by(models.Culte.eglise_id).order_by(func.count(models.Culte.id).desc()).first())
-    return db.query(models.Eglise).filter(models.Eglise.id == ligne[0]).first() if ligne else None
+    eglise_id = os.getenv("SHEET_EGLISE_ID", "")
+    if not eglise_id.isdigit():
+        return None  # jamais de devinette : sans SHEET_EGLISE_ID, la synchro est désactivée
+    return db.query(models.Eglise).filter(models.Eglise.id == int(eglise_id)).first()
 
 
 @app.post("/api/sheet/modification", include_in_schema=False)
@@ -1542,6 +1601,7 @@ async def webhook_sheet(request: Request, db: Session = Depends(get_db)):
     try:
         corps = await request.json()
         onglet, ligne = str(corps.get("onglet", "")), int(corps.get("ligne", 0))
+        colonne = int(corps.get("colonne", 0) or 0)
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "erreur": "Données invalides."}, status_code=400)
     client = sheets_sync.client_depuis_env()
@@ -1549,7 +1609,7 @@ async def webhook_sheet(request: Request, db: Session = Depends(get_db)):
     if client is None or eglise is None:
         return JSONResponse({"ok": False, "erreur": "Synchro non configurée."}, status_code=503)
     try:
-        jour = sheets_sync.jour_depuis_cellule(client, onglet, ligne)
+        jour = sheets_sync.jour_depuis_cellule(client, onglet, ligne, colonne)
         if jour is None or jour < sheets_sync.DEPUIS:
             return {"ok": True, "ignore": True}
         r = sheets_sync.importer_auto(db, client, eglise.id, jours=[jour])
@@ -1586,7 +1646,7 @@ def post_restaurer(request: Request, historique_id: int, db: Session = Depends(g
         return redirect("/stats/historique")
     flash(request, f"Version du {_format_date(culte.date, 'jour')} {culte.date.year} restaurée dans le site "
                    "(la version remplacée reste dans l'historique).")
-    r = sheets_sync.synchroniser_culte(db, sheets_sync.client_depuis_env(), culte)
+    r = sheets_sync.synchroniser_culte(db, _client_sheet(eglise), culte)
     if r.statut in ("erreur", "deja_rempli") and r.message:
         flash(request, r.message, "attention")
     return redirect("/stats/historique")
@@ -1596,7 +1656,7 @@ def post_restaurer(request: Request, historique_id: int, db: Session = Depends(g
 def get_pointage(request: Request, date_str: Optional[str] = None, db: Session = Depends(get_db),
                  eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else _dernier_dimanche()
+        jour = lire_jour(date_str) if date_str else _dernier_dimanche()
     except ValueError:
         jour = _dernier_dimanche()
     culte = stats.culte_du_jour(db, eglise.id, jour)
@@ -1624,7 +1684,7 @@ def get_pointage(request: Request, date_str: Optional[str] = None, db: Session =
 async def post_pointage(request: Request, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     form = await request.form()
     try:
-        jour = datetime.strptime(str(form.get("date")), "%Y-%m-%d").date()
+        jour = lire_jour(str(form.get("date")))
     except ValueError:
         return redirect("/stats")
     deps, prevus, servis = form.getlist("departement"), form.getlist("prevu"), form.getlist("servi")
@@ -1633,7 +1693,9 @@ async def post_pointage(request: Request, db: Session = Depends(get_db), eglise:
                                      _entier(form.get("ados")), _entier(form.get("enfants")),
                                      _entier(form.get("nouveaux")), str(form.get("nouveaux_noms") or ""))
     flash(request, f"Culte du {_format_date(jour, 'jour')} {jour.year} enregistré : {len(culte.services)} service(s).")
-    resultat = sheets_sync.synchroniser_culte(db, sheets_sync.client_depuis_env(), culte)
+    resultat = sheets_sync.synchroniser_culte(db, _client_sheet(eglise), culte)
+    if resultat.statut == "ok" and resultat.message:  # ex. « Nouvel onglet … à vérifier à la main »
+        flash(request, resultat.message, "attention")
     if resultat.statut == "erreur":
         flash(request, "Enregistré. Le Google Sheet n'a pas pu être mis à jour, réessayez depuis Stats.", "attention")
     elif resultat.statut == "deja_rempli" and resultat.message:
@@ -1646,13 +1708,19 @@ async def post_pointage(request: Request, db: Session = Depends(get_db), eglise:
 def supprimer_pointage(request: Request, date_str: str = Form(...), db: Session = Depends(get_db),
                        eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        jour = datetime.strptime(date_str, "%Y-%m-%d").date()
+        jour = lire_jour(date_str)
     except ValueError:
         return redirect("/stats")
     culte = stats.culte_du_jour(db, eglise.id, jour)
     if culte:
+        sheets_sync.historiser(db, eglise.id, jour, "site", "supprimée sur le site",
+                               [(s.departement, s.prevu, s.servi) for s in culte.services],
+                               {k: getattr(culte, k) for k in sheets_sync.EFFECTIFS})
+        db.query(models.SheetSync).filter(models.SheetSync.culte_id == culte.id).delete()
         db.delete(culte)
         db.commit()
+        if not sheets_sync.effacer_du_sheet(_client_sheet(eglise), jour):
+            flash(request, "Le Google Sheet n'a pas pu être vidé pour ce dimanche : faites-le à la main.", "attention")
         flash(request, f"Pointage du {_format_date(jour, 'jour')} {jour.year} supprimé.")
     return redirect(f"/stats?type=mois&annee={jour.year}&n={jour.month}")
 

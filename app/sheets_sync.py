@@ -64,6 +64,17 @@ def libelle_culte(annee: int, mois: int, numero: int) -> str:
     return str(numero)
 
 
+def _libelle_coherent(contenu, onglet: str, numero: int) -> bool:
+    """« 1 · 06/12 » dans « Janvier 2027 » -> False : la date écrite en colonne A n'est pas celle du dimanche."""
+    m = re.search(r"(\d{1,2})/(\d{1,2})", str(contenu or ""))
+    am = onglet_vers_date(onglet)
+    if not m or not am:
+        return True
+    from .services import dimanches_du_mois
+    dims = dimanches_du_mois(*am)
+    return numero <= len(dims) and (int(m.group(1)), int(m.group(2))) == (dims[numero - 1].day, dims[numero - 1].month)
+
+
 def onglet_vers_date(onglet: str) -> Optional[Tuple[int, int]]:
     """« Décembre 2026 » -> (2026, 12), sinon None (onglet qui n'est pas un mois, ex. Data_Calc)."""
     try:
@@ -78,6 +89,18 @@ def dernier_onglet_mensuel(onglets: List[str]) -> Optional[str]:
     dates = [(onglet_vers_date(o), o) for o in onglets]
     dates = [(d, o) for d, o in dates if d]
     return max(dates, key=lambda x: x[0])[1] if dates else None
+
+
+def inserer_mois_manquant(formule: str, onglet: str) -> str:
+    """Idempotent : ajoute ``onglet`` après le dernier mois antérieur cité dans la formule, s'il n'y est pas déjà."""
+    if f"'{onglet}'!" in formule:
+        return formule
+    cible = onglet_vers_date(onglet)
+    cites = [(onglet_vers_date(o), o) for o in re.findall(r"'([^']+)'![A-Z]+\d*:[A-Z]+\d*", formule)]
+    avant = [(d, o) for d, o in cites if d and d < cible]
+    if not avant:
+        return formule
+    return inserer_onglet_dans_formule(formule, onglet, max(avant)[1])
 
 
 def inserer_onglet_dans_formule(formule: str, nouvel_onglet: str, dernier_onglet: str) -> str:
@@ -220,8 +243,17 @@ def noms_manquants(lignes: List[Tuple[str, str, str]], noms_connus: List[str]) -
 # Empreinte : ce que le site a écrit la dernière fois dans le bloc B:D
 # ---------------------------------------------------------------------------
 def empreinte_bloc(valeurs: List[Tuple[str, str, str]]) -> str:
-    brut = json.dumps(valeurs, ensure_ascii=False)
+    brut = json.dumps([list(v) for v in valeurs if any(v)], ensure_ascii=False)
     return hashlib.sha256(brut.encode()).hexdigest()
+
+
+def _empreinte_ancienne(valeurs) -> str:
+    """Empreinte calculée avant le 28/11/2026 (lignes vides comprises) : encore stockée pour les cultes déjà synchronisés."""
+    return hashlib.sha256(json.dumps([tuple(v) for v in valeurs], ensure_ascii=False).encode()).hexdigest()
+
+
+def meme_empreinte(stockee: Optional[str], valeurs) -> bool:
+    return bool(stockee) and stockee in (empreinte_bloc(valeurs), _empreinte_ancienne(valeurs))
 
 
 def _bloc_attendu(lignes: List[Tuple[str, str, str]], nb_lignes: int) -> List[Tuple[str, str, str]]:
@@ -236,6 +268,7 @@ def _bloc_attendu(lignes: List[Tuple[str, str, str]], nb_lignes: int) -> List[Tu
 def assurer_onglet(client: SheetsClient, annee: int, mois: int) -> Tuple[str, Optional[str]]:
     onglet = nom_onglet(annee, mois)
     if client.onglet_existe(onglet):
+        client.maj_calculs(onglet, "")  # idempotent : rattrape un ajout dans Data_Calc qui aurait échoué
         return onglet, None
     dernier = dernier_onglet_mensuel(client.lister_onglets_mensuels())
     if not dernier:
@@ -288,7 +321,7 @@ def synchroniser_culte(db: Session, client: Optional[SheetsClient], culte: model
         eff_sheet_int = {k: _valeur_sheet(k, getattr(eff_sheet, k, None)) for k in EFFECTIFS}
 
         # Le Sheet est « connu » s'il est vide ou s'il contient exactement ce qui a été synchronisé la dernière fois.
-        bloc_connu = bloc.vide or bool(sync and sync.empreinte and empreinte_bloc(actuel) == sync.empreinte)
+        bloc_connu = bloc.vide or bool(sync and meme_empreinte(sync.empreinte, actuel))
         attendu = _bloc_attendu(lignes, bloc.nb_lignes)
         ecrire = bloc_connu and bool(lignes) and attendu != actuel
         conflit_bloc = not bloc_connu and _normaliser([l for l in actuel if any(l)]) != _normaliser(lignes)
@@ -298,6 +331,11 @@ def synchroniser_culte(db: Session, client: Optional[SheetsClient], culte: model
         for k in EFFECTIFS:
             v_site = getattr(culte, k)
             v_sheet = eff_sheet_int[k]
+            brut = getattr(eff_sheet, k, None)
+            if v_sheet is None and brut not in (None, "") and str(brut).strip():
+                if v_site is not None:
+                    conflit_eff.append(k)  # texte saisi à la main (« 2 (dont 1 ado) ») : on n'y touche pas
+                continue
             if v_site is None or v_site == v_sheet:
                 continue
             if v_sheet is None or (k in eff_sync and eff_sync[k] == v_sheet):
@@ -320,7 +358,10 @@ def synchroniser_culte(db: Session, client: Optional[SheetsClient], culte: model
         if not sync:
             sync = models.SheetSync(culte_id=culte.id)
             db.add(sync)
-        sync.ecrit_le = datetime.utcnow()
+        if not (conflit_bloc or conflit_eff):
+            # ecrit_le = dernier instant où site et Sheet étaient identiques : en conflit on ne le touche pas,
+            # sinon le pointage du site (plus récent) paraîtrait « déjà synchronisé » et serait écrasé à l'import.
+            sync.ecrit_le = datetime.utcnow()
         # On ne mémorise comme « synchronisé » que ce qui est identique des deux côtés : une saisie manuelle
         # du Sheet pas encore récupérée reste ainsi détectable par l'import.
         if bloc_connu or not conflit_bloc:
@@ -511,11 +552,18 @@ def preparer_import(db: Session, client: Optional[SheetsClient], eglise_id: int,
                  _rapprocher(stats.nettoyer(sv), noms_site))
                 for d, p, sv in bloc.valeurs if (d or p or sv)
             ]
-            lignes_sheet = [l for l in lignes_sheet if l[0] and (l[1] or l[2])]
+            # Case département laissée vide = « même département qu'au-dessus » (habitude du Sheet) : la ligne est gardée.
+            precedent, completes = "", []
+            for d, p, sv in lignes_sheet:
+                d = d or precedent
+                precedent = d
+                if p or sv:
+                    completes.append((d or "Sans département", p, sv))
+            lignes_sheet = completes
 
             # Lignes : celles du Sheet si son bloc a changé depuis la dernière synchro. Un bloc vidé dans le
             # Sheet n'efface jamais les services du site.
-            bloc_change = bool(lignes_sheet) and not (sync and sync.empreinte == empreinte)
+            bloc_change = bool(lignes_sheet) and not (sync and meme_empreinte(sync.empreinte, [tuple(v) for v in bloc.valeurs]))
             lignes = lignes_sheet if bloc_change else list(avant_lignes)
             # Effectifs : une valeur du Sheet ne compte que si elle a été changée dans le Sheet
             # (différente de ce qui a été synchronisé). Une case vide n'efface jamais une valeur du site.
@@ -658,14 +706,36 @@ def restaurer_version(db: Session, eglise_id: int, historique_id: int) -> Option
                                    eff.get("nouveaux"), eff.get("nouveaux_noms"))
 
 
-def jour_depuis_cellule(client: SheetsClient, onglet: str, ligne: int) -> Optional[date]:
-    """Le culte concerné par une cellule modifiée dans le Sheet (bloc A:D, ou ligne d'effectifs 3 à 7)."""
+def effacer_du_sheet(client: Optional[SheetsClient], jour: date) -> bool:
+    """Pointage supprimé sur le site : on vide aussi son bloc et ses effectifs dans le Sheet (la version supprimée est
+    dans l'historique), sinon le filet le recréerait au prochain passage. Retourne False si le Sheet n'a pas pu être vidé."""
+    if client is None or jour < DEPUIS:
+        return True
+    try:
+        onglet = nom_onglet(jour.year, jour.month)
+        if not client.onglet_existe(onglet):
+            return True
+        numero = numero_culte_dans_mois(jour)
+        bloc = client.lire_bloc(onglet, numero)
+        if bloc is not None and not bloc.vide:
+            client.ecrire_bloc(onglet, bloc, [])
+        client.ecrire_effectifs(onglet, numero, {k: "" for k in COLONNES_EFFECTIFS})
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("Impossible de vider le culte du %s dans le Sheet", jour)
+        return False
+
+
+def jour_depuis_cellule(client: SheetsClient, onglet: str, ligne: int, colonne: int = 0) -> Optional[date]:
+    """Le culte concerné par une cellule modifiée dans le Sheet (bloc A:D, ou ligne d'effectifs 3 à 7 en N:U)."""
     from .services import dimanches_du_mois
 
     am = onglet_vers_date(onglet)
     if not am:
         return None
     dimanches = dimanches_du_mois(*am)
+    if colonne >= 14:  # N..U : tableau des effectifs (ligne = 2 + n° du culte), qui chevauche le bloc du culte 1
+        return dimanches[ligne - 3] if 3 <= ligne <= 2 + len(dimanches) else None
     for numero in range(1, len(dimanches) + 1):
         bloc = client.lire_bloc(onglet, numero)
         if bloc and bloc.ligne_debut <= ligne <= bloc.ligne_fin:
@@ -759,6 +829,10 @@ class GoogleSheetsClient(SheetsClient):
             contenu = valeurs_a[debut - 1][0] if debut - 1 < len(valeurs_a) and valeurs_a[debut - 1] else ""
             if numero_de_cellule(contenu) != numero_culte:
                 continue
+            if not _libelle_coherent(contenu, onglet, numero_culte):
+                log.warning("« %s » : la case « %s » n'est pas le dimanche %s de ce mois (onglet copié d'un autre "
+                            "mois ?) : bloc ignoré.", onglet, contenu, numero_culte)
+                return None
             # Le bloc va jusqu'au dimanche suivant : une ligne ajoutée juste sous la case fusionnée (sans l'agrandir)
             # appartient quand même à ce dimanche.
             fin = fusions[i + 1][0] - 1 if i + 1 < len(fusions) else fin_fusion
@@ -787,8 +861,9 @@ class GoogleSheetsClient(SheetsClient):
         requetes += [{"unmergeCells": {"range": zone_a}}, {"mergeCells": {"range": zone_a, "mergeType": "MERGE_ALL"}}]
         self._post(f"{SHEETS_API}/{self._sheet_id}:batchUpdate", {"requests": requetes})
         valeurs = [[dep, prevu, servi] for dep, prevu, servi in lignes]
+        valeurs += [["", "", ""]] * (bloc.nb_lignes - len(valeurs))  # vider les lignes en trop de l'ancienne version
         self._post(f"{SHEETS_API}/{self._sheet_id}/values:batchUpdate", {
-            "valueInputOption": "USER_ENTERED",
+            "valueInputOption": "RAW",  # jamais interprété comme formule / date / nombre
             "data": [{"range": f"'{onglet}'!B{bloc.ligne_debut}:D{bloc.ligne_debut + len(valeurs) - 1}", "values": valeurs}],
         })
 
@@ -805,7 +880,7 @@ class GoogleSheetsClient(SheetsClient):
         data = [{"range": f"'{onglet}'!{COLONNES_EFFECTIFS[cle]}{ligne}", "values": [[v]]} for cle, v in valeurs.items()]
         if data:
             self._post(f"{SHEETS_API}/{self._sheet_id}/values:batchUpdate",
-                       {"valueInputOption": "USER_ENTERED", "data": data})
+                       {"valueInputOption": "RAW", "data": data})
 
     def noms_connus(self) -> List[str]:
         valeurs = self._get(f"{SHEETS_API}/{self._sheet_id}/values/'Listes'!B2:B1000").get("values", [])
@@ -817,7 +892,7 @@ class GoogleSheetsClient(SheetsClient):
         r = self._requests.post(
             f"{SHEETS_API}/{self._sheet_id}/values/'Listes'!B1:B1000:append",
             headers=self._headers(), timeout=self._timeout,
-            params={"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"},
+            params={"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"},
             json={"values": [[nom]]},
         )
         r.raise_for_status()
@@ -830,31 +905,40 @@ class GoogleSheetsClient(SheetsClient):
         feuille = self._feuille(depuis)
         if feuille is None:
             raise RuntimeError(f"Onglet modèle « {depuis} » introuvable.")
+        provisoire = f"{nouveau} (création en cours)"
+        ancienne = self._feuille(provisoire)
+        if ancienne is not None:  # reste d'une création interrompue
+            self._post(f"{SHEETS_API}/{self._sheet_id}:batchUpdate",
+                       {"requests": [{"deleteSheet": {"sheetId": ancienne["properties"]["sheetId"]}}]})
         reponse = self._post(f"{SHEETS_API}/{self._sheet_id}:batchUpdate", {"requests": [{
             "duplicateSheet": {
                 "sourceSheetId": feuille["properties"]["sheetId"],
                 "insertSheetIndex": feuille["properties"]["index"] + 1,
-                "newSheetName": nouveau,
+                "newSheetName": provisoire,
             }
         }]})
         nouveau_sheet_id = reponse["replies"][0]["duplicateSheet"]["properties"]["sheetId"]
 
         # Fusions et validations sont conservées par duplicateSheet ; seules les valeurs sont vidées.
         self._post(f"{SHEETS_API}/{self._sheet_id}/values:batchClear",
-                   {"ranges": [f"'{nouveau}'!A2:D500", f"'{nouveau}'!O3:R7", f"'{nouveau}'!T3:U7"]})
+                   {"ranges": [f"'{provisoire}'!A2:D500", f"'{provisoire}'!O3:R7", f"'{provisoire}'!T3:U7"]})
 
-        nouvelle_feuille = self._feuille(nouveau)
+        nouvelle_feuille = self._feuille(provisoire)
         lignes_a = sorted(
             m["startRowIndex"] + 1 for m in nouvelle_feuille.get("merges", [])
             if m["sheetId"] == nouveau_sheet_id and m["startColumnIndex"] == 0 and m["endColumnIndex"] == 1
+            and m["startRowIndex"] >= 1
         )
         if lignes_a:
             annee, mois = onglet_vers_date(nouveau)
             self._post(f"{SHEETS_API}/{self._sheet_id}/values:batchUpdate", {
                 "valueInputOption": "RAW",
-                "data": [{"range": f"'{nouveau}'!A{ligne}", "values": [[libelle_culte(annee, mois, i + 1)]]}
+                "data": [{"range": f"'{provisoire}'!A{ligne}", "values": [[libelle_culte(annee, mois, i + 1)]]}
                          for i, ligne in enumerate(lignes_a)],
             })
+        # Dernière étape, atomique : le mois n'apparaît sous son vrai nom qu'une fois vidé et renuméroté.
+        self._post(f"{SHEETS_API}/{self._sheet_id}:batchUpdate", {"requests": [{"updateSheetProperties": {
+            "properties": {"sheetId": nouveau_sheet_id, "title": nouveau}, "fields": "title"}}]})
 
     def maj_calculs(self, nouveau: str, depuis: str) -> None:
         """Best-effort : insère ``nouveau`` dans les formules QUERY de Data_Calc (colonnes A, D, G) qui citaient
@@ -867,7 +951,7 @@ class GoogleSheetsClient(SheetsClient):
             formule = valeurs[0][0] if valeurs and valeurs[0] else ""
             if not formule:
                 continue
-            nouvelle = inserer_onglet_dans_formule(formule, nouveau, depuis)
+            nouvelle = inserer_mois_manquant(formule, nouveau)
             if nouvelle != formule:
                 self._post(f"{SHEETS_API}/{self._sheet_id}/values:batchUpdate", {
                     "valueInputOption": "USER_ENTERED", "data": [{"range": cellule, "values": [[nouvelle]]}],

@@ -515,8 +515,8 @@ class _ClientGoogleSimule(ss.GoogleSheetsClient):
 
 def test_ligne_sous_la_case_fusionnee_compte_pour_ce_dimanche():
     # Comme octobre avant correction : la case « 1 » couvre 2-17 mais la Coordination est en ligne 18.
-    valeurs = [["Date"], ["1 · 04/10", "Prodige Musique", "Evodie", "Evodie"]] + [["", "Sono", "X", "X"]] * 15 \
-        + [["", "Coordination", "Morel", "Morel"], ["2 · 11/10", "Prodige Musique", "Liza", "Liza"]]
+    valeurs = [["Date"], ["1", "Prodige Musique", "Evodie", "Evodie"]] + [["", "Sono", "X", "X"]] * 15 \
+        + [["", "Coordination", "Morel", "Morel"], ["2", "Prodige Musique", "Liza", "Liza"]]
     c = _ClientGoogleSimule([(2, 17), (19, 37)], valeurs)
     b1, b2 = c.lire_bloc(ONGLET, 1), c.lire_bloc(ONGLET, 2)
     assert (b1.ligne_debut, b1.ligne_fin) == (2, 18) and b1.valeurs[-1] == ("Coordination", "Morel", "Morel")
