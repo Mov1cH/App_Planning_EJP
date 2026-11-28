@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import models
@@ -336,6 +337,9 @@ def synchroniser_culte(db: Session, client: Optional[SheetsClient], culte: model
                 if v_site is not None:
                     conflit_eff.append(k)  # texte saisi à la main (« 2 (dont 1 ado) ») : on n'y touche pas
                 continue
+            if v_site is None and v_sheet is not None and k in eff_sync and eff_sync[k] == v_sheet:
+                a_ecrire_eff[k] = ""  # effacé sur le site depuis la dernière synchro : on l'efface aussi dans le Sheet
+                continue
             if v_site is None or v_site == v_sheet:
                 continue
             if v_sheet is None or (k in eff_sync and eff_sync[k] == v_sheet):
@@ -353,7 +357,7 @@ def synchroniser_culte(db: Session, client: Optional[SheetsClient], culte: model
             actuel = _bloc_attendu(lignes, bloc.nb_lignes)
         if a_ecrire_eff:
             client.ecrire_effectifs(onglet, numero, a_ecrire_eff)
-            eff_sheet_int.update(a_ecrire_eff)
+            eff_sheet_int.update({k: (None if v == "" else v) for k, v in a_ecrire_eff.items()})
 
         if not sync:
             sync = models.SheetSync(culte_id=culte.id)
@@ -376,7 +380,12 @@ def synchroniser_culte(db: Session, client: Optional[SheetsClient], culte: model
             sync.statut, sync.message = "ok", ""
         if message_creation:
             sync.message = (message_creation + " " + (sync.message or "")).strip()
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Un autre appareil a synchronisé ce culte au même instant : son enregistrement fait foi.
+            db.rollback()
+            return ResultatCulte(culte.id, "ok", "")
         return ResultatCulte(culte.id, sync.statut, sync.message or "")
     except Exception as exc:  # noqa: BLE001 — on ne doit jamais faire échouer le pointage pour ça
         db.rollback()
