@@ -280,6 +280,12 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
     def place(y, besoin):
         return nouvelle_page() if y - besoin < 40 else y
 
+    HAUTEUR_UTILE = H - M - 40
+
+    def garder_ensemble(y, h):
+        """Un bloc qui tient sur une page n'est jamais coupé : s'il ne tient pas ici, il commence page suivante."""
+        return place(y, h) if h <= HAUTEUR_UTILE else place(y, min(h, 200))
+
     def bande(y, texte, besoin=230):
         y = place(y, besoin)  # la bande, ses chiffres clés et le début de ses graphiques restent sur la même page
         c.setFillColor(sapin); c.roundRect(M, y - 24, LARG, 24, 6, stroke=0, fill=1)
@@ -350,6 +356,8 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
         col = (LARG - 10) / 2
         g_items, d_items = list(gauche[2]), list(droite[2])
         premier = True
+        h_total = 40 + max(1, len(g_items), len(d_items)) * 15 + 8
+        y = garder_ensemble(y, h_total)
         while premier or g_items or d_items:
             dispo = int((y - 40 - 56) // 15)
             if dispo < 3:
@@ -454,7 +462,7 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
             return y
         lignes = [(lc, _lignes(lc.nouveaux_noms or "Prénoms non renseignés", "Inter-Regular", 8.5, LARG - 150)) for lc in avec]
         h = 40 + sum(4 + 12 * len(l) for _, l in lignes)
-        y = place(y, min(h, 200))
+        y = garder_ensemble(y, h)
         c.setFillColor(blanc); c.roundRect(M, y - h, LARG, h, 10, stroke=0, fill=1)
         c.setFillColor(noir); c.setFont("InterDisplay-ExtraBold", 11)
         c.drawString(M + 12, y - 17, f"Les nouveaux venus · {b.nouveaux_total}")
@@ -481,7 +489,7 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
             return y
         ligne_h = 15
         h = 52 + ligne_h * (len(deps) + 1)
-        y = place(y, min(h, 300))
+        y = garder_ensemble(y, h)
         c.setFillColor(blanc); c.roundRect(M, y - h, LARG, h, 10, stroke=0, fill=1)
         c.setFillColor(noir); c.setFont("InterDisplay-ExtraBold", 11)
         c.drawString(M + 12, y - 17, "Tendance des départements")
@@ -670,7 +678,7 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
     y = bande(y, "Fréquentation et nouveaux venus", besoin=200)
     y = frequentation_par_dimanche(y)
     col = (LARG - 10) / 2
-    y = place(y, 120)
+    y = place(y, 40 + 12 * 15 + 8)
     hg = carte_repartition(M, y, col)
     hd = carte_nouveaux_mois(M + col + 10, y, col)
     y -= max(hg, hd) + 10
@@ -696,12 +704,15 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
     y = bande(y, "Détail par culte", besoin=40 + 17 * min(len(b.cultes), 6))
     colonnes = [("Date", M + 8)] + [(lib, M + 108 + 46 * i) for i, lib in enumerate(
         ("Hommes", "Femmes", "Ados", "Enfants", "Total", "Nouveaux", "Services", "Présence", "Manqués"))]
-    c.setFillColor(sapin); c.setFont("Inter-Bold", 8)
-    for lib, x in colonnes:
-        c.drawString(x, y, lib)
-    y -= 6
+    def entete(y):
+        c.setFillColor(sapin); c.setFont("Inter-Bold", 8)
+        for lib, x in colonnes:
+            c.drawString(x, y, lib)
+        return y - 6
+    y = entete(y)
     for lc in b.cultes:
-        y = place(y, 18)
+        if y - 18 < 40:
+            y = entete(nouvelle_page())  # suite du tableau : on répète les titres de colonnes
         cp = lc.compteurs
         c.setFillColor(blanc); c.rect(M, y - 13, LARG, 15, stroke=0, fill=1)
         vals = [f"{lc.date.day} {MOIS_FR[lc.date.month].lower()}",

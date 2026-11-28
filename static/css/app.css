@@ -879,3 +879,42 @@ a.bar-name:hover { color: var(--acc); }
 .suggest { position: absolute; z-index: 2000; margin: 0; padding: 6px; list-style: none; background: var(--white); border: 1.5px solid var(--line); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.16); }
 .suggest li { padding: 12px 14px; border-radius: 10px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .suggest li:hover, .suggest li.is-on { background: var(--acc-soft); color: var(--acc-ink); }
+
+/* ---------- Mode sombre ---------- */
+.theme-choix { display: flex; gap: 6px; padding: 6px; background: var(--paper); border-radius: 14px; margin-bottom: 24px; }
+.theme-choix button { flex: 1; min-height: 44px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.theme-choix button[aria-checked="true"] { background: var(--white); box-shadow: 0 1px 0 var(--line); }
+html[data-theme="sombre"] {
+  color-scheme: dark;
+  --text: #E9EAE6; --muted: #A4A7A1; --faint: #777A75; --line: #303431; --paper: #1A1D1B; --white: #232724;
+  --acc-soft: color-mix(in srgb, var(--acc) 22%, #232724); --acc-light: color-mix(in srgb, var(--acc) 45%, #232724);
+  --alert: #F08A63; --alert-soft: #3A231A; --ok: #6FC49A;
+}
+html[data-theme="sombre"] body { background: var(--paper); color: var(--text); }
+html[data-theme="sombre"] .btn-dark { background: #E9EAE6; color: #121412; border-color: #E9EAE6; }
+html[data-theme="sombre"] .btn-dark:hover { background: #fff; border-color: #fff; }
+html[data-theme="sombre"] a:not(.btn) { color: inherit; }
+html[data-theme="sombre"] .jj-retard { background: #2E332F; }
+html[data-theme="sombre"] .jj-frise-a-venir { background: #2E332F; }
+html[data-theme="sombre"] img[src*="ejp-noir"], html[data-theme="sombre"] img[src*="icc-noir"] { filter: invert(1); }
+
+/* Texte en couleur d'accent : éclairci pour rester lisible sur fond sombre */
+html[data-theme="sombre"] .counter.ok,
+html[data-theme="sombre"] .fact.is-good b,
+html[data-theme="sombre"] .hero-block .btn,
+html[data-theme="sombre"] .link:hover,
+html[data-theme="sombre"] .page.paper .page-title .year.year-acc,
+html[data-theme="sombre"] .pt-row[data-etat="echange"] .pt-state,
+html[data-theme="sombre"] .pt-row[data-etat="present"] .pt-state,
+html[data-theme="sombre"] .tag-acc,
+html[data-theme="sombre"] .todo .fchip,
+html[data-theme="sombre"] .todo .fchip:hover,
+html[data-theme="sombre"] .week:not(.next) .week-day,
+html[data-theme="sombre"] /* ---------- Stats ---------- */
+.stats-periode,
+html[data-theme="sombre"] /* Planning aux couleurs de l'église (comme le PDF) */
+.page-title .year.year-acc,
+html[data-theme="sombre"] a.bar-name:hover { color: color-mix(in srgb, var(--acc) 40%, #fff); }
+html[data-theme="sombre"] .page-title span, html[data-theme="sombre"] .page-sub { color: color-mix(in srgb, var(--acc) 40%, #fff); }
+.code-erreur{color:var(--acc)}
+html[data-theme="sombre"] .code-erreur{color:color-mix(in srgb,var(--acc) 40%,#fff)}

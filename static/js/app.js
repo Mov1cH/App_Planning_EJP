@@ -200,4 +200,50 @@
     window.addEventListener("scroll", place, true);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", place);
   })();
+
+  // Téléchargements (PDF, Excel) : sur téléphone, l'app ouverte depuis l'écran d'accueil affiche le PDF sans aucun
+  // bouton pour l'enregistrer. On récupère le fichier puis on ouvre la feuille de partage (Enregistrer, Fichiers,
+  // WhatsApp…), avec un bouton de secours si le navigateur refuse.
+  (function () {
+    var mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    function nomFichier(rep, url) {
+      var cd = rep.headers.get("content-disposition") || "";
+      var m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+      return m ? decodeURIComponent(m[1]) : url.split("/").pop().split("?")[0];
+    }
+    function secours(file, url) {
+      var old = document.getElementById("dl-secours"); if (old) old.remove();
+      var ov = document.createElement("div"); ov.id = "dl-secours"; ov.className = "dr-apercu";
+      ov.innerHTML = '<div class="dr-apercu-box"><p style="font-size:16px;opacity:1;font-weight:600"></p>' +
+        '<div class="dr-apercu-actions"><button type="button" class="btn btn-acc" data-act="save">Enregistrer / partager</button>' +
+        '<button type="button" class="btn" data-act="close">Fermer</button></div></div>';
+      ov.querySelector("p").textContent = file.name + " est prêt.";
+      document.body.appendChild(ov);
+      ov.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-act]"); var act = b && b.dataset.act;
+        if (act === "close" || ev.target === ov) { ov.remove(); return; }
+        if (act === "save") {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file] }).catch(function () {});
+          else window.location.href = url;
+        }
+      });
+    }
+    document.addEventListener("click", function (ev) {
+      var a = ev.target.closest('a[href*="/export"]');
+      if (!a || !mobile || !window.fetch || !window.File) return;
+      ev.preventDefault();
+      var url = a.href;
+      a.classList.add("is-loading");
+      fetch(url, { credentials: "same-origin" }).then(function (rep) {
+        if (!rep.ok) throw new Error("HTTP " + rep.status);
+        return rep.blob().then(function (blob) { return new File([blob], nomFichier(rep, url), { type: blob.type }); });
+      }).then(function (file) {
+        a.classList.remove("is-loading");
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          return navigator.share({ files: [file] }).catch(function (e) { if (!e || e.name !== "AbortError") secours(file, url); });
+        }
+        secours(file, url);
+      }).catch(function () { a.classList.remove("is-loading"); window.location.href = url; });
+    });
+  })();
 })();
