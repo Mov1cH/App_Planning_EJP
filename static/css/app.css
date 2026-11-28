@@ -315,6 +315,7 @@ legend { font-weight: 700; font-size: 14px; margin-bottom: 8px; padding: 0; }
   .weeks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .layout-side { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .panel { position: static; }
+  .layout-side > aside.panel { order: -1; }  /* téléphone : le formulaire d'ajout avant la liste */
 }
 @media (max-width: 1000px) {
   .hero { grid-template-columns: minmax(0, 1fr); }
