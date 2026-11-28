@@ -604,7 +604,9 @@ def tableau_de_bord(request: Request, db: Session = Depends(get_db), eglise: mod
         .all()
     )
     stats = {
-        "membres": db.query(func.count(models.Membre.id)).filter(models.Membre.eglise_id == eglise.id).scalar(),
+        "membres": db.query(func.count(models.Membre.id)).filter(
+            models.Membre.eglise_id == eglise.id,
+            (models.Membre.archive.is_(None)) | (models.Membre.archive.is_(False))).scalar(),
         "roles": db.query(func.count(models.Role.id)).filter(models.Role.eglise_id == eglise.id).scalar(),
         "indispos": db.query(func.count(models.Indisponibilite.id))
         .filter(models.Indisponibilite.eglise_id == eglise.id, models.Indisponibilite.date >= aujourd_hui)
@@ -839,8 +841,21 @@ def post_modifier_membre(membre_id: int, request: Request, nom: str = Form(...),
                          eglise: models.Eglise = Depends(get_current_eglise)):
     membre = possede(db, models.Membre, membre_id, eglise.id)
     if membre and nettoyer(nom):
+        ancien = nom_complet(membre)
         membre.nom, membre.prenom = nettoyer(nom), nettoyer(prenom) or None
         membre.roles = _roles_de_l_eglise(db, eglise.id, roles)
+        nouveau = nom_complet(membre)
+        if stats.cle_nom(ancien) != stats.cle_nom(nouveau):
+            # Ses stats suivent le nouveau nom (STAR et pointages), sinon il compterait pour deux personnes.
+            star = next((x for x in stats.stars(db, eglise.id) if stats.cle_nom(x.nom) == stats.cle_nom(ancien)), None)
+            deja = any(stats.cle_nom(x.nom) == stats.cle_nom(nouveau) for x in stats.stars(db, eglise.id))
+            if star and not deja:
+                star.nom = stats.nettoyer(nouveau, 60)
+            for sv in db.query(models.Service).filter(models.Service.eglise_id == eglise.id).all():
+                if stats.cle_nom(sv.prevu) == stats.cle_nom(ancien):
+                    sv.prevu = nouveau
+                if stats.cle_nom(sv.servi) == stats.cle_nom(ancien):
+                    sv.servi = nouveau
         db.commit()
         flash(request, f"{nom_complet(membre)} a été mis(e) à jour.")
     return redirect("/membres")
@@ -852,10 +867,14 @@ def supprimer_membre(membre_id: int, request: Request, db: Session = Depends(get
     membre = possede(db, models.Membre, membre_id, eglise.id)
     if membre:
         nom = nom_complet(membre)
+        # Archivé plutôt que supprimé : les plannings des mois passés restent intacts, l'avenir est libéré.
+        aujourd_hui = services.aujourdhui()
         db.execute(models.membre_role_association.delete().where(models.membre_role_association.c.membre_id == membre_id))
-        db.query(models.Indisponibilite).filter(models.Indisponibilite.membre_id == membre_id).delete(synchronize_session=False)
-        db.query(models.Planning).filter(models.Planning.membre_id == membre_id).delete(synchronize_session=False)
-        db.delete(membre)
+        db.query(models.Indisponibilite).filter(models.Indisponibilite.membre_id == membre_id,
+                                                models.Indisponibilite.date >= aujourd_hui).delete(synchronize_session=False)
+        db.query(models.Planning).filter(models.Planning.membre_id == membre_id,
+                                         models.Planning.date >= aujourd_hui).delete(synchronize_session=False)
+        membre.archive = True
         db.commit()
         flash(request, f"{nom} a été supprimé(e).")
     return redirect("/membres")
@@ -1535,10 +1554,19 @@ def get_stats(request: Request, type: Optional[str] = None, annee: Optional[int]
     b = stats.bilan(db, eglise.id, p)
     recents = (db.query(models.Culte.date).filter(models.Culte.eglise_id == eglise.id)
                .order_by(models.Culte.date.desc()).limit(8).all())
-    pointes = {c.date for c in b.cultes}
-    a_pointer, jour = [], p.debut + timedelta(days=(6 - p.debut.weekday()) % 7)
-    while jour <= min(p.fin, services.aujourdhui()):
-        if jour not in pointes:
+    # À pointer : dimanches de la période ET des 8 dernières semaines (un oubli ne disparaît pas au changement
+    # de mois), sauf ceux déjà pointés ou marqués « pas de culte ».
+    aujourd_hui = services.aujourdhui()
+    debut = min(p.debut, aujourd_hui - timedelta(days=56))
+    pointes = {d for (d,) in db.query(models.Culte.date).filter(models.Culte.eglise_id == eglise.id,
+                                                                 models.Culte.date >= debut)}
+    pointes |= {d for (d,) in db.query(models.DimancheSansCulte.date).filter(
+        models.DimancheSansCulte.eglise_id == eglise.id, models.DimancheSansCulte.date >= debut)}
+    a_pointer, jour = [], debut + timedelta(days=(6 - debut.weekday()) % 7)
+    while jour <= min(max(p.fin, aujourd_hui - timedelta(days=1)), aujourd_hui):
+        dans_periode = p.debut <= jour <= p.fin
+        if jour not in pointes and (dans_periode or jour >= aujourd_hui - timedelta(days=56)) \
+                and jour >= sheets_sync.DEPUIS - timedelta(days=62):
             a_pointer.append(jour)
         jour += timedelta(days=7)
     nb_stars = db.query(func.count(models.Star.id)).filter(models.Star.eglise_id == eglise.id).scalar() or 0
@@ -1745,6 +1773,22 @@ def post_pointage(request: Request, form=Depends(corps_form), db: Session = Depe
         flash(request, "Enregistré sur le site. " + resultat.message
               + " Les deux versions sont gardées : comparez-les dans « Récupérer depuis le Google Sheet ».", "attention")
     return redirect(f"/stats?type=mois&annee={jour.year}&n={jour.month}")
+
+
+@app.post("/stats/culte/sans-culte")
+def marquer_sans_culte(request: Request, date_str: str = Form(...), db: Session = Depends(get_db),
+                       eglise: models.Eglise = Depends(get_current_eglise)):
+    try:
+        jour = lire_jour(date_str)
+    except ValueError:
+        return redirect("/stats")
+    existe = db.query(models.DimancheSansCulte).filter(models.DimancheSansCulte.eglise_id == eglise.id,
+                                                       models.DimancheSansCulte.date == jour).first()
+    if not existe:
+        db.add(models.DimancheSansCulte(eglise_id=eglise.id, date=jour))
+        db.commit()
+    flash(request, f"{_format_date(jour, 'jour')} {jour.year} : marqué « pas de culte », il n'est plus à pointer.")
+    return redirect("/stats")
 
 
 @app.post("/stats/culte/supprimer")

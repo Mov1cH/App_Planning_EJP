@@ -81,6 +81,7 @@
       <span class="slot-role">{{ role.nom }}</span>
       {% if cell.noms %}<span class="slot-who">{{ cell.noms|join(', ') }}</span>{% endif %}
       {% if cell.manque %}<span class="slot-missing">{{ 'À pourvoir' if not cell.noms else cell.manque ~ ' de plus' }}</span>{% endif %}
+      {% if cell.indisponibles %}<span class="slot-alerte">⚠ Indisponible : {{ cell.indisponibles|join(', ') }}</span>{% endif %}{% if cell.en_trop %}<span class="slot-alerte">{{ cell.en_trop }} de trop</span>{% endif %}
     {% if proposition %}</div>{% else %}</a>{% endif %}
     {% endfor %}
   </article>

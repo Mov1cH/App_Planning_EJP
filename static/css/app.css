@@ -248,7 +248,7 @@ legend { font-weight: 700; font-size: 14px; margin-bottom: 8px; padding: 0; }
 .pick.is-off .pick-name { color: var(--faint); }
 .pick:has(input:checked) .initials { background: var(--acc); color: #fff; }
 .counter { font-family: var(--display); font-weight: 800; font-size: 32px; letter-spacing: -.04em; }
-.counter.ok { color: var(--acc); } .counter.low { color: var(--alert); }
+.counter.ok { color: var(--acc); } .counter.low { color: var(--alert); } .counter.over { color: #B3261E; font-weight: 800; }
 
 /* Barre de recherche + filtres */
 .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; }
@@ -847,3 +847,5 @@ a.bar-name:hover { color: var(--acc); }
 .dr-apercu-box img { width: 100%; height: auto; border-radius: 8px; display: block; -webkit-touch-callout: default; }
 .dr-apercu-box p { font-size: 13px; opacity: .75; margin: 10px 0; }
 .dr-apercu-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+
+.slot-alerte { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: 999px; background: #B3261E; color: #fff; font-size: 12px; font-weight: 700; margin: 5px 6px 0 0; }

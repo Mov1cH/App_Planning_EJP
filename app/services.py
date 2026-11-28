@@ -86,7 +86,8 @@ def membres_ordonnes(db: Session, eglise_id: int) -> List[models.Membre]:
     return (
         db.query(models.Membre)
         .options(joinedload(models.Membre.roles))
-        .filter(models.Membre.eglise_id == eglise_id)
+        .filter(models.Membre.eglise_id == eglise_id,
+                (models.Membre.archive.is_(None)) | (models.Membre.archive.is_(False)))
         .order_by(models.Membre.nom.asc(), models.Membre.prenom.asc())
         .all()
     )
@@ -100,6 +101,11 @@ class Cellule:
     date: date
     noms: List[str] = field(default_factory=list)
     quota: int = 1
+    indisponibles: List[str] = field(default_factory=list)  # planifiés alors qu'ils se sont déclarés indisponibles
+
+    @property
+    def en_trop(self) -> int:
+        return max(0, len(self.noms) - self.quota)
 
     @property
     def manque(self) -> int:
@@ -180,10 +186,23 @@ def construire_planning(db: Session, eglise_id: int, annee: int, mois: int,
         if p.membre is not None:
             noms[(p.role_id, p.date)].append(nom_complet(p.membre))
 
+    # Conflits : une indisponibilité déclarée APRÈS la génération (ou une personne cochée à la main) reste signalée.
+    indispos = db.query(models.Indisponibilite).filter(
+        models.Indisponibilite.eglise_id == eglise_id,
+        models.Indisponibilite.date >= debut, models.Indisponibilite.date <= fin).all()
+    indispo_gen = {(i.membre_id, i.date) for i in indispos if i.role_id is None}
+    indispo_role = {(i.membre_id, i.date, i.role_id) for i in indispos if i.role_id is not None}
+    conflits: Dict[tuple, List[str]] = defaultdict(list)
+    for p in affectations:
+        if p.membre is not None and ((p.membre_id, p.date) in indispo_gen
+                                     or (p.membre_id, p.date, p.role_id) in indispo_role):
+            conflits[(p.role_id, p.date)].append(nom_complet(p.membre))
+
     lignes = [
         Ligne(
             role=r,
-            cellules=[Cellule(date=d, noms=sorted(noms.get((r.id, d), [])), quota=r.quota or 1) for d in dimanches],
+            cellules=[Cellule(date=d, noms=sorted(noms.get((r.id, d), [])), quota=r.quota or 1,
+                              indisponibles=sorted(conflits.get((r.id, d), []))) for d in dimanches],
         )
         for r in roles
     ]
@@ -252,7 +271,11 @@ def calculer_affectations(db: Session, eglise_id: int, annee: int, mois: int,
     manquants = 0
     resultat: List[Affectation] = []
 
+    sans_culte = {d for (d,) in db.query(models.DimancheSansCulte.date).filter(
+        models.DimancheSansCulte.eglise_id == eglise_id)}
     for dimanche in dimanches_du_mois(annee, mois):
+        if dimanche in sans_culte:
+            continue  # « pas de culte » ce dimanche : personne n'est planifié
         deja_pris: Set[int] = set()
         for role in roles:
             exclus = deja_pris | indispo_generale[dimanche] | indispo_role[(dimanche, role.id)]
@@ -393,7 +416,7 @@ _COLONNES_AJOUTEES = {
         "organisation": "VARCHAR",
     },
     "roles": {"ordre": "INTEGER DEFAULT 0"},
-    "membres": {"prenom": "VARCHAR"},
+    "membres": {"prenom": "VARCHAR", "archive": "BOOLEAN DEFAULT FALSE"},
     "cultes": {"ados": "INTEGER", "enfants": "INTEGER", "nouveaux": "INTEGER", "nouveaux_noms": "TEXT"},
     "sheet_sync": {"effectifs": "TEXT"},
 }

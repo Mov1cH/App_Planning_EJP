@@ -99,7 +99,7 @@
     var update = function () {
       var n = form.querySelectorAll("input[type=checkbox]:checked").length;
       out.textContent = n + " / " + quota;
-      out.className = "counter " + (n >= quota ? "ok" : "low");
+      out.className = "counter " + (n > quota ? "over" : n === quota ? "ok" : "low");
     };
     form.addEventListener("change", update);
     update();

@@ -89,3 +89,32 @@ def test_synchro_reservee_a_l_eglise_du_sheet(monkeypatch):
     assert main._client_sheet(models.Eglise(id=1)) is not None
     monkeypatch.delenv("SHEET_EGLISE_ID")
     assert main._client_sheet(models.Eglise(id=1)) is None
+
+
+def test_membre_supprime_garde_le_passe_et_renomme_suit(tmp_path):
+    from datetime import date, timedelta
+    from app import services, stats
+    c, S, eid = _site(tmp_path)
+    try:
+        _connexion(c)
+        db = S()
+        m = models.Membre(nom="Traoré", prenom="Kévin", eglise_id=eid)
+        r = models.Role(nom="Sono", quota=1, ordre=0, eglise_id=eid)
+        db.add_all([m, r]); db.commit()
+        passe, futur = date(2026, 1, 4), services.aujourdhui() + timedelta(days=7)
+        db.add_all([models.Planning(date=passe, membre_id=m.id, role_id=r.id, eglise_id=eid),
+                    models.Planning(date=futur, membre_id=m.id, role_id=r.id, eglise_id=eid),
+                    models.Star(eglise_id=eid, nom="Kévin Traoré")]); db.commit()
+        stats.enregistrer_culte(db, eid, passe, None, None, [("Sono", "Kévin Traoré", "Kévin Traoré")])
+        mid = m.id
+        c.post(f"/membres/{mid}/modifier", data={"nom": "Traoré-Koffi", "prenom": "Kevin"}, headers=ORIGINE)
+        db.expire_all()
+        assert [s.nom for s in stats.stars(db, eid)] == ["Kevin Traoré-Koffi"]
+        assert stats.culte_du_jour(db, eid, passe).services[0].servi == "Kevin Traoré-Koffi"
+        c.post(f"/membres/{mid}/supprimer", headers=ORIGINE)
+        db.expire_all()
+        dates = sorted(p.date for p in db.query(models.Planning).all())
+        assert dates == [passe]
+        assert services.membres_ordonnes(db, eid) == []
+    finally:
+        main.app.dependency_overrides.clear()

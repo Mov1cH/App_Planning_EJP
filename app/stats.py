@@ -157,13 +157,21 @@ def lignes_proposees(db: Session, eglise_id: int, jour: date) -> List[dict]:
     nb_precedent = Counter(cle_nom(s.departement) for s in (dernier.services if dernier else []))
 
     lignes = []
+    roles_places = set()
     for d in deps:
-        noms = next((n for role, n in prevus.items() if _correspond(d.nom, role)), None)
+        role_trouve = next((role for role in prevus if _correspond(d.nom, role)), None)
+        noms = prevus.get(role_trouve) if role_trouve else None
+        if role_trouve:
+            roles_places.add(role_trouve)
         if noms:
             lignes += [{"departement": d.nom, "prevu": n, "servi": n} for n in noms]
         else:
             lignes += [{"departement": d.nom, "prevu": "", "servi": ""}
                        for _ in range(max(1, nb_precedent.get(cle_nom(d.nom), 1)))]
+    # Rôles planifiés sans département du même nom (ex. « Témoignage ») : sinon ils n'entrent jamais dans les stats.
+    for role, noms in prevus.items():
+        if role not in roles_places:
+            lignes += [{"departement": role, "prevu": n, "servi": n} for n in noms]
     return lignes
 
 

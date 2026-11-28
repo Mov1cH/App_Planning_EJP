@@ -81,6 +81,12 @@
     <button class="btn btn-acc" type="submit" data-loading>{{ icon('check') }} Enregistrer le pointage</button>
   </div>
 </form>
+{% if not culte %}
+<form action="/stats/culte/sans-culte" method="post" style="margin-top:12px">
+  <input type="hidden" name="date_str" value="{{ jour.isoformat() }}">
+  <button class="btn btn-quiet" type="submit">Pas de culte ce dimanche</button>
+</form>
+{% endif %}
 {% if culte %}
 <form id="suppr-culte" action="/stats/culte/supprimer" method="post" data-confirm="Le pointage du {{ jour.day }} {{ MOIS_FR[jour.month]|lower }} sera supprimé des statistiques." data-confirm-title="Supprimer ce pointage ?" data-confirm-ok="Supprimer">
   <input type="hidden" name="date_str" value="{{ jour.isoformat() }}">

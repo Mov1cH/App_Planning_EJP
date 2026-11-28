@@ -36,6 +36,7 @@ class Membre(Base):
     nom = Column(String, index=True)
     prenom = Column(String, nullable=True, index=True)
     eglise_id = Column(Integer, ForeignKey("eglises.id"))
+    archive = Column(Boolean, default=False)  # supprimé : caché partout, mais ses plannings passés restent
 
     eglise = relationship("Eglise", back_populates="membres")
     roles = relationship("Role", secondary=membre_role_association, back_populates="membres")
@@ -116,6 +117,16 @@ class SheetSync(Base):
     statut = Column(String)  # "ok" | "importe" | "deja_rempli" | "conflit" | "erreur"
     message = Column(String, nullable=True)
     effectifs = Column(Text, nullable=True)  # JSON : effectifs tels que synchronisés la dernière fois
+
+
+class DimancheSansCulte(Base):
+    """Dimanche marqué « pas de culte » : il n'est plus proposé « à pointer »."""
+    __tablename__ = "dimanches_sans_culte"
+    __table_args__ = (UniqueConstraint("eglise_id", "date", name="uq_sans_culte"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    eglise_id = Column(Integer, ForeignKey("eglises.id"), index=True)
+    date = Column(Date, index=True)
 
 
 class CulteHistorique(Base):
