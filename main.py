@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI, Form, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -102,6 +102,12 @@ async def securite(request: Request, call_next):
                 return PlainTextResponse("Requête refusée (origine invalide).", status_code=403)
     response = await call_next(request)
     response.headers.setdefault("Content-Security-Policy", CSP)
+    chemin = request.url.path
+    if chemin.startswith("/static/") and response.status_code == 200:
+        # Fichiers statiques : gardés par le navigateur et par le CDN de Vercel (vidé à chaque déploiement),
+        # au lieu de réveiller le serveur Python pour chaque police, icône ou feuille de style.
+        navigateur = 86400 if chemin.endswith((".woff", ".woff2", ".png", ".svg", ".jpg", ".ico")) or request.url.query else 600
+        response.headers["Cache-Control"] = f"public, max-age={navigateur}, s-maxage=31536000"
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -1539,6 +1545,8 @@ def _filet_import_sheet(request: Request, db: Session, eglise: models.Eglise) ->
         db.rollback()
         log.warning("Filet d'import du Sheet : %s", exc)
         return
+    if request is None:
+        return
     if r.importes:
         flash(request, f"{len(r.importes)} culte(s) mis à jour depuis le Google Sheet.")
     if r.conflits:
@@ -1546,10 +1554,21 @@ def _filet_import_sheet(request: Request, db: Session, eglise: models.Eglise) ->
                        "à trancher dans « Récupérer depuis le Google Sheet ».", "attention")
 
 
+def _filet_en_arriere_plan(eglise_id: int) -> None:
+    """Le filet interroge Google (plusieurs secondes) : on le lance après l'envoi de la page, pas avant."""
+    db = SessionLocal()
+    try:
+        eglise = db.get(models.Eglise, eglise_id)
+        if eglise:
+            _filet_import_sheet(None, db, eglise)
+    finally:
+        db.close()
+
+
 @app.get("/stats", response_class=HTMLResponse)
-def get_stats(request: Request, type: Optional[str] = None, annee: Optional[int] = None, n: Optional[int] = None,
-              db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
-    _filet_import_sheet(request, db, eglise)
+def get_stats(request: Request, taches: BackgroundTasks, type: Optional[str] = None, annee: Optional[int] = None,
+              n: Optional[int] = None, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    taches.add_task(_filet_en_arriere_plan, eglise.id)
     p = _periode_demandee(type, annee, n)
     b = stats.bilan(db, eglise.id, p)
     recents = (db.query(models.Culte.date).filter(models.Culte.eglise_id == eglise.id)
