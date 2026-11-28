@@ -850,3 +850,27 @@ a.bar-name:hover { color: var(--acc); }
 .dr-apercu-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 
 .slot-alerte { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: 999px; background: #B3261E; color: #fff; font-size: 12px; font-weight: 700; margin: 5px 6px 0 0; }
+
+/* Jour J : bouton et mode plein écran (s'adapte à la rotation) */
+.jj-head-actions { display: flex; align-items: center; gap: 14px; }
+.jj-plein-btn { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid currentColor; background: none; color: var(--text); font-weight: 700; font-size: 14px; cursor: pointer; }
+.jj.jj-plein { height: 100dvh; overflow: hidden; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); gap: 10px; }
+.jj-plein .jj-title, .jj-plein .jj-repris, .jj-plein .jj-frise, .jj-plein #jj-recommencer-zone { display: none; }
+.jj-plein #jj-contenu:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.jj-plein .jj-now { flex: 1; min-height: 0; justify-content: center; padding: 16px 20px; }
+.jj-plein .jj-now-title { font-size: min(9vw, 7dvh); }
+.jj-plein .jj-now-detail { font-size: min(4.5vw, 3dvh); }
+.jj-plein .jj-chrono { font-size: min(24vw, 26dvh); margin-top: 4px; }
+.jj-plein .jj-next { padding-left: 12px; }
+.jj-plein .jj-next-title { font-size: min(6vw, 3.2dvh); }
+.jj-plein .jj-retard { font-size: 16px; padding: 6px 12px; }
+.jj-plein .jj-main { height: min(64px, 9dvh); flex: none; }
+.jj-plein .jj-discret { min-height: 36px; }
+@media (orientation: landscape) {
+  .jj-plein #jj-contenu:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 30%); grid-auto-rows: min-content; align-content: start; column-gap: 14px; row-gap: 8px; }
+  .jj-plein .jj-now { grid-column: 1; grid-row: 1 / span 8; height: calc(100dvh - 80px); }
+  .jj-plein #jj-contenu > :not(.jj-now) { grid-column: 2; }
+  .jj-plein .jj-chrono { font-size: min(17vw, 38dvh); }
+  .jj-plein .jj-now-title { font-size: min(5vw, 9dvh); }
+  .jj-plein .jj-main { height: min(64px, 14dvh); }
+}

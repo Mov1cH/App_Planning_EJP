@@ -8,7 +8,10 @@
 <section id="jj" class="jj" data-date="{{ jour.isoformat() }}" data-a-un-deroule="{{ 'oui' if a_un_deroule else '' }}">
   <header class="jj-head">
     <h1 class="jj-title" id="jj-titre">Jour J</h1>
-    <a class="jj-exit" href="/deroule?date_str={{ jour.isoformat() }}">Quitter le jour J</a>
+    <span class="jj-head-actions">
+      <button type="button" class="jj-plein-btn" id="jj-plein-btn" aria-pressed="false">⛶ Plein écran</button>
+      <a class="jj-exit" href="/deroule?date_str={{ jour.isoformat() }}">Quitter</a>
+    </span>
   </header>
 
   {% if deroule_repris %}<p class="jj-repris">Pas encore de déroulé pour ce dimanche : celui du {{ '%02d/%02d'|format(deroule_repris.day, deroule_repris.month) }} est repris.</p>{% endif %}
@@ -237,6 +240,32 @@
   document.getElementById("jj-confirm-oui").addEventListener("click", function () {
     document.getElementById("jj-confirm").hidden = true;
     action("recommencer");
+  });
+
+  // Plein écran : vraie API quand le navigateur l'a (Android, iPad, ordinateur), sinon affichage « scène »
+  // qui occupe tout l'écran et se réorganise à la rotation (CSS selon l'orientation).
+  var btnPlein = document.getElementById("jj-plein-btn");
+  function majPlein(actif) {
+    racine.classList.toggle("jj-plein", actif);
+    btnPlein.setAttribute("aria-pressed", actif ? "true" : "false");
+    btnPlein.textContent = actif ? "✕ Réduire" : "⛶ Plein écran";
+  }
+  btnPlein.addEventListener("click", function () {
+    var actif = !racine.classList.contains("jj-plein");
+    var doc = document.documentElement;
+    var entrer = doc.requestFullscreen || doc.webkitRequestFullscreen;
+    var sortir = document.exitFullscreen || document.webkitExitFullscreen;
+    var enCours = document.fullscreenElement || document.webkitFullscreenElement;
+    try {
+      if (actif && entrer && !enCours) { var p = entrer.call(doc); if (p && p.catch) p.catch(function () {}); }
+      if (!actif && sortir && enCours) { var q = sortir.call(document); if (q && q.catch) q.catch(function () {}); }
+    } catch (e) { /* iPhone : pas d'API, l'affichage scène suffit */ }
+    majPlein(actif);
+  });
+  ["fullscreenchange", "webkitfullscreenchange"].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      if (!(document.fullscreenElement || document.webkitFullscreenElement)) majPlein(false);
+    });
   });
 
   // Veille écran (best effort, silencieux)
