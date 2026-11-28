@@ -101,6 +101,21 @@ def avancer(etat: EtatLive, maintenant: datetime) -> EtatLive:
     return etat
 
 
+def reculer(etat: EtatLive, maintenant: datetime) -> EtatLive:
+    """Revient à l'étape précédente (passée par erreur) : elle redevient l'étape en cours, son chrono continue
+    depuis son début réel. Après la fin du culte, rouvre la dernière étape."""
+    if etat.termine_a is not None and etat.etapes:
+        etat.termine_a = None
+        etat.index_courant = len(etat.etapes) - 1
+        etat.reel[etat.index_courant].fin = None
+    elif etat.index_courant:
+        etat.reel[etat.index_courant] = EtapeReelle()
+        etat.index_courant -= 1
+        etat.reel[etat.index_courant].fin = None
+    etat.en_pause_depuis = None
+    return etat
+
+
 def stop(etat: EtatLive, maintenant: datetime) -> EtatLive:
     """Met le chrono en pause ; sans effet si déjà en pause ou si rien n'est en cours."""
     if etat.index_courant is not None and not etat.en_pause:

@@ -48,8 +48,15 @@ def dimanches_du_mois(annee: int, mois: int) -> List[date]:
     ]
 
 
+def aujourdhui() -> date:
+    """La date du jour à Paris (le serveur Vercel tourne en UTC : à 0 h 30 un dimanche, il serait encore samedi)."""
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    return _dt.now(ZoneInfo("Europe/Paris")).date()
+
+
 def prochain_dimanche(depuis: Optional[date] = None) -> date:
-    depuis = depuis or date.today()
+    depuis = depuis or aujourdhui()
     return depuis + timedelta(days=(6 - depuis.weekday()) % 7)
 
 
@@ -393,10 +400,15 @@ _COLONNES_AJOUTEES = {
 
 
 def migrer_schema() -> None:
-    """Crée les tables et ajoute les colonnes manquantes des anciennes versions."""
-    models.Base.metadata.create_all(bind=engine)
-    inspecteur = inspect(engine)
+    """Crée les tables et ajoute les colonnes manquantes des anciennes versions.
+
+    Plusieurs instances Vercel peuvent démarrer en même temps : sous Postgres, un verrou fait passer la migration
+    une instance à la fois (les suivantes ne trouvent plus rien à faire)."""
     with engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SELECT pg_advisory_xact_lock(6900001)"))
+        models.Base.metadata.create_all(bind=conn)
+        inspecteur = inspect(conn)
         for table, colonnes in _COLONNES_AJOUTEES.items():
             if not inspecteur.has_table(table):
                 continue

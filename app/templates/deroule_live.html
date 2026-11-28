@@ -39,6 +39,7 @@
 
     <button type="button" class="btn btn-acc jj-main" id="jj-btn-principal"></button>
     <button type="button" class="jj-discret" id="jj-btn-pause" hidden></button>
+    <button type="button" class="jj-discret" id="jj-btn-precedent" hidden>← Revenir à l'étape précédente</button>
 
     <div id="jj-recommencer-zone">
       <button type="button" class="jj-discret" id="jj-btn-recommencer">Recommencer depuis le début</button>
@@ -106,7 +107,7 @@
     try {
       var rep = await fetch("/deroule/jour-j/action", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: date, action: nom }),
+        body: JSON.stringify({ date: date, action: nom, version: version }),
       });
       var data = await rep.json();
       if (!data.ok) { erreur(data.erreur || "Erreur."); return; }
@@ -164,6 +165,7 @@
     btn.textContent = !etat.demarre ? "Démarrer le culte" : (index != null && index < etat.etapes.length - 1 ? "Passer au suivant" : "Terminer le dernier élément");
 
     btnPause.hidden = !etat.demarre || etat.termine;
+    document.getElementById("jj-btn-precedent").hidden = !(etat.termine || (index != null && index > 0));
     btnPause.textContent = etat.en_pause ? "Reprendre" : "Stop";
 
     var zoneRecommencer = document.getElementById("jj-recommencer-zone");
@@ -221,6 +223,7 @@
   }
 
   document.getElementById("jj-btn-principal").addEventListener("click", function () { action("suivant"); });
+  document.getElementById("jj-btn-precedent").addEventListener("click", function () { action("precedent"); });
   document.getElementById("jj-btn-pause").addEventListener("click", function () {
     action(etat && etat.en_pause ? "reprendre" : "stop");
   });

@@ -215,7 +215,7 @@ def planning_pdf(nom_eglise: str, planning: PlanningMois, couleur: dict, prochai
             y -= hauteurs[i]
 
     c.setFillColor(gris); c.setFont("Inter-Regular", 8)
-    aujourd_hui = _date.today()
+    aujourd_hui = _aujourdhui()
     c.drawRightString(W - M, M - 4, resume)
     c.drawString(M, M - 4, f"Édité le {aujourd_hui.day} {MOIS_FR[aujourd_hui.month].lower()} {aujourd_hui.year} avec Planning des cultes")
     c.showPage()
@@ -269,7 +269,7 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
 
     def pied():
         c.setFillColor(gris); c.setFont("Inter-Regular", 8)
-        j = _date.today()
+        j = _aujourdhui()
         c.drawString(M, 20, f"Édité le {j.day} {MOIS_FR[j.month].lower()} {j.year} avec Planning des cultes")
         c.drawRightString(W - M, 20, f"{nom_eglise} · {b.periode.libelle} · page {page[0]}")
 
@@ -372,7 +372,7 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
         c.setFillColor(noir); c.setFont("InterDisplay-ExtraBold", 11)
         c.drawString(M + 12, y - 17, "Services prévus et effectués par mois")
         c.setFillColor(gris); c.setFont("Inter-Regular", 7)
-        c.drawString(M + 12, y - 28, "Clair : services planifiés. Foncé : services réellement assurés. Un mois vide n'est pas encore rempli.")
+        c.drawString(M + 12, y - 28, "Clair : services planifiés. Foncé : services rendus (ajouts compris). Un mois vide n'est pas encore rempli.")
         mois = b.par_mois
         haut = max([max(lm.compteurs.prevus, lm.compteurs.services) for lm in mois] or [1]) or 1
         zone_b, zone_h = y - h + 26, h - 26 - 52
@@ -601,7 +601,7 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
             ("Record", rec.effectif if rec else None, False, f"le {jour_court(rec.date)}" if rec else ""),
             ("Hommes", b.hommes_moyen, False, "en moyenne" if b.hommes_moyen is not None else ""),
             ("Femmes", b.femmes_moyen, False, "en moyenne" if b.femmes_moyen is not None else ""),
-            ("Jeunes", round(sum(jeunes) / len(jeunes)) if jeunes else None, False,
+            ("Jeunes", stats_arrondi(sum(jeunes) / len(jeunes)) if jeunes else None, False,
              "ados + enfants, en moy." if jeunes else ""),
             ("Nouveaux venus", b.nouveaux_total, False, f"{nm:.1f} par dimanche".replace(".", ",") if nm else ""),
         ])
@@ -617,12 +617,12 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
         if periode_nom:
             noms = ["", "Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."]
             mois = b.par_mois
-            mini_colonnes(M + col + 10, y, col, hc, "Services par mois", "Clair : prévus. Foncé : réellement assurés.",
+            mini_colonnes(M + col + 10, y, col, hc, "Services par mois", "Clair : prévus. Foncé : services rendus (ajouts compris).",
                           [noms[lm.mois] for lm in mois],
                           [([lm.compteurs.prevus for lm in mois], clair), ([lm.compteurs.services for lm in mois], sapin)],
                           vide="Aucun service sur la période.")
         else:
-            mini_colonnes(M + col + 10, y, col, hc, "Services par dimanche", "Clair : prévus. Foncé : réellement assurés.",
+            mini_colonnes(M + col + 10, y, col, hc, "Services par dimanche", "Clair : prévus. Foncé : services rendus (ajouts compris).",
                           [jour_court(lc.date) for lc in b.cultes],
                           [([lc.compteurs.prevus for lc in b.cultes], clair), ([lc.compteurs.services for lc in b.cultes], sapin)],
                           vide="Aucun service sur la période.")
@@ -719,3 +719,13 @@ def stats_pdf(nom_eglise: str, b, couleur: dict, organisation: str = "ejp") -> b
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+def _aujourdhui():
+    from .services import aujourdhui
+    return aujourdhui()
+
+
+def stats_arrondi(x):
+    from .stats import arrondi
+    return arrondi(x)

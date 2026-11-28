@@ -171,10 +171,26 @@ def enregistrer_culte(db: Session, eglise_id: int, jour: date, hommes: Optional[
                       lignes: List[Tuple[str, str, str]], ados: Optional[int] = None,
                       enfants: Optional[int] = None, nouveaux: Optional[int] = None,
                       nouveaux_noms: Optional[str] = None) -> models.Culte:
-    culte = culte_du_jour(db, eglise_id, jour)
+    from sqlalchemy.exc import IntegrityError
+
+    def _verrouiller():
+        q = db.query(models.Culte).filter(models.Culte.eglise_id == eglise_id, models.Culte.date == jour)
+        if db.get_bind().dialect.name != "sqlite":
+            q = q.with_for_update()  # deux téléphones qui enregistrent le même dimanche : l'un attend l'autre
+        return q.first()
+
+    culte = _verrouiller()
     if not culte:
-        culte = models.Culte(eglise_id=eglise_id, date=jour)
-        db.add(culte)
+        try:
+            with db.begin_nested():
+                culte = models.Culte(eglise_id=eglise_id, date=jour)
+                db.add(culte)
+                db.flush()
+        except IntegrityError:  # créé au même instant par un autre appareil
+            culte = _verrouiller()
+    # Nouveaux venus saisis par prénoms sans nombre : le nombre est déduit des prénoms.
+    if not nouveaux and nouveaux_noms and nettoyer(nouveaux_noms, 500):
+        nouveaux = len([n for n in nouveaux_noms.replace(";", ",").split(",") if n.strip()]) or None
     culte.hommes, culte.femmes = hommes, femmes
     culte.ados, culte.enfants = ados, enfants
     culte.nouveaux = nouveaux
@@ -182,6 +198,7 @@ def enregistrer_culte(db: Session, eglise_id: int, jour: date, hommes: Optional[
     from datetime import datetime
     culte.updated_at = datetime.utcnow()
     culte.services.clear()
+    db.flush()  # anciennes lignes supprimées avant d'insérer les nouvelles (pas de doublons)
     pos = 0
     for dep, prevu, servi in lignes:
         dep, prevu, servi = nettoyer(dep, 60), nettoyer(prevu), nettoyer(servi)
@@ -196,6 +213,12 @@ def enregistrer_culte(db: Session, eglise_id: int, jour: date, hommes: Optional[
 # ---------------------------------------------------------------------------
 # Statistiques
 # ---------------------------------------------------------------------------
+def arrondi(x: float) -> int:
+    """Arrondi « comme le Google Sheet » : 156,5 -> 157 (round() de Python donnerait 156)."""
+    from decimal import ROUND_HALF_UP, Decimal
+    return int(Decimal(str(x)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 @dataclass
 class Compteurs:
     prevus: int = 0
@@ -205,7 +228,7 @@ class Compteurs:
 
     @property
     def taux(self) -> Optional[int]:
-        return round(100 * self.presents / self.prevus) if self.prevus else None
+        return arrondi(100 * self.presents / self.prevus) if self.prevus else None
 
 
 @dataclass
@@ -275,7 +298,7 @@ class Bilan:
     @property
     def effectif_moyen(self) -> Optional[int]:
         valeurs = [c.effectif for c in self.cultes if c.effectif]  # comme le Sheet : cultes dont l'effectif est > 0
-        return round(sum(valeurs) / len(valeurs)) if valeurs else None
+        return arrondi(sum(valeurs) / len(valeurs)) if valeurs else None
 
     @property
     def record(self) -> Optional["LigneCulte"]:
@@ -296,22 +319,22 @@ class Bilan:
     @property
     def hommes_moyen(self) -> Optional[int]:
         v = [c.hommes for c in self.cultes if c.hommes is not None]
-        return round(sum(v) / len(v)) if v else None
+        return arrondi(sum(v) / len(v)) if v else None
 
     @property
     def femmes_moyen(self) -> Optional[int]:
         v = [c.femmes for c in self.cultes if c.femmes is not None]
-        return round(sum(v) / len(v)) if v else None
+        return arrondi(sum(v) / len(v)) if v else None
 
     @property
     def ados_moyen(self) -> Optional[int]:
         v = [c.ados for c in self.cultes if c.ados is not None]
-        return round(sum(v) / len(v)) if v else None
+        return arrondi(sum(v) / len(v)) if v else None
 
     @property
     def enfants_moyen(self) -> Optional[int]:
         v = [c.enfants for c in self.cultes if c.enfants is not None]
-        return round(sum(v) / len(v)) if v else None
+        return arrondi(sum(v) / len(v)) if v else None
 
 
 def a_servi_ce_jour(prevu: str, servis: set) -> bool:
@@ -381,7 +404,7 @@ def bilan(db: Session, eglise_id: int, p: Periode) -> Bilan:
             cpt.prevus += x.compteurs.prevus; cpt.presents += x.compteurs.presents
             cpt.absences += x.compteurs.absences; cpt.services += x.compteurs.services
         eff = [x.effectif for x in lm if x.effectif]  # comme le Sheet : moyenne des cultes dont l'effectif est > 0
-        par_mois.append(LigneMois(a, m, len(lm), cpt, round(sum(eff) / len(eff)) if eff else None, sum(eff)))
+        par_mois.append(LigneMois(a, m, len(lm), cpt, arrondi(sum(eff) / len(eff)) if eff else None, sum(eff)))
 
     liste = stars(db, eglise_id)
     cles_stars = {cle_nom(x.nom): x.nom for x in liste}

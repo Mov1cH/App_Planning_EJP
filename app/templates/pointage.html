@@ -42,7 +42,7 @@
 
   {% if a_des_stars %}<p class="pt-legend"><i></i>Bordure en pointillé : nom absent de la <a class="link" href="/stars">liste des STAR</a>.</p>
   {% else %}<p class="notice">La liste des STAR est vide : les suggestions viennent des membres du planning. <a class="link" href="/stars">Créer la liste des STAR</a></p>{% endif %}
-  <div class="pt-summary" aria-live="polite"><span data-sum-present>0</span> présents · <span data-sum-absent>0</span> services manqués · <span data-sum-remplace>0</span> remplacés</div>
+  <div class="pt-summary" aria-live="polite"><span data-sum-present>0</span> présents · <span data-sum-absent>0</span> non assurés · <span data-sum-remplace>0</span> remplacés (services manqués = les deux)</div>
 
   <div id="groupes">
     {% for dep, rows in groupes %}

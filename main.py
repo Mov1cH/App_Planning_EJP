@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -66,6 +67,19 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdeli
        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data: blob:; "
        "font-src 'self' data: https://cdn.jsdelivr.net; connect-src 'self' data: blob: https://cdn.jsdelivr.net; "
        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; manifest-src 'self'")
+
+
+async def corps_json(request: Request):
+    """Lit le JSON avant d'entrer dans la route : la route peut alors être synchrone (exécutée hors de la boucle
+    d'événements, une requête lente à la base ne fige plus les autres)."""
+    try:
+        return await request.json()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def corps_form(request: Request):
+    return await request.form()
 
 
 @app.middleware("http")
@@ -236,7 +250,15 @@ async def _erreur_http(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(Exception)
 async def _erreur_serveur(request: Request, exc: Exception):
     log.exception("Erreur non gérée sur %s", request.url.path)
-    return render(request, "error.html", status_code=500, code=500, titre="Une erreur est survenue")
+    try:
+        return render(request, "error.html", status_code=500, code=500, titre="Une erreur est survenue")
+    except Exception:  # noqa: BLE001 — ex. église détachée après un rollback : page minimale plutôt qu'un plantage
+        request.state.eglise = None
+        try:
+            return render(request, "error.html", status_code=500, code=500, titre="Une erreur est survenue")
+        except Exception:  # noqa: BLE001
+            return HTMLResponse("<h1>Une erreur est survenue</h1><p><a href='/'>Retour à l'accueil</a></p>",
+                                status_code=500)
 
 
 def _marque_mdp(eglise: models.Eglise) -> str:
@@ -260,6 +282,10 @@ def get_current_eglise(request: Request, db: Session = Depends(get_db)) -> model
         request.session.clear()
         raise NonConnecte()
     request.state.eglise = eglise
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and db.get_bind().dialect.name == "postgresql":
+        # Une seule écriture à la fois par église (double clic, deux téléphones) : la seconde attend la fin de la
+        # première puis voit ses données, ce qui évite plannings, pointages et indisponibilités en double.
+        db.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": 7_000_000 + eglise.id})
     return eglise
 
 
@@ -558,7 +584,7 @@ def post_reinitialiser(
 # ---------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 def tableau_de_bord(request: Request, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
-    aujourd_hui = date.today()
+    aujourd_hui = services.aujourdhui()
     dimanche = services.prochain_dimanche(aujourd_hui)
     planning_mois = services.construire_planning(db, eglise.id, dimanche.year, dimanche.month)
     equipe = next(
@@ -766,7 +792,7 @@ def _roles_de_l_eglise(db: Session, eglise_id: int, ids: List[int]) -> List[mode
 
 @app.get("/membres", response_class=HTMLResponse)
 def get_membres(request: Request, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
-    aujourd_hui = date.today()
+    aujourd_hui = services.aujourdhui()
     debut, fin = services.bornes_mois(aujourd_hui.year, aujourd_hui.month)
     services_mois = dict(
         db.query(models.Planning.membre_id, func.count())
@@ -854,7 +880,7 @@ def _parse_dates(valeur: str) -> List[date]:
 @app.get("/indisponibilites", response_class=HTMLResponse)
 def get_indisponibilites(request: Request, db: Session = Depends(get_db),
                          eglise: models.Eglise = Depends(get_current_eglise)):
-    aujourd_hui = date.today()
+    aujourd_hui = services.aujourdhui()
     toutes = (
         db.query(models.Indisponibilite)
         .options(joinedload(models.Indisponibilite.membre), joinedload(models.Indisponibilite.role))
@@ -942,7 +968,7 @@ def supprimer_indispo(indispo_id: int, request: Request, db: Session = Depends(g
 def supprimer_indispos_passees(request: Request, db: Session = Depends(get_db),
                                eglise: models.Eglise = Depends(get_current_eglise)):
     n = db.query(models.Indisponibilite).filter(
-        models.Indisponibilite.eglise_id == eglise.id, models.Indisponibilite.date < date.today()
+        models.Indisponibilite.eglise_id == eglise.id, models.Indisponibilite.date < services.aujourdhui()
     ).delete(synchronize_session=False)
     db.commit()
     flash(request, f"{n} indisponibilité(s) passée(s) supprimée(s).")
@@ -962,7 +988,7 @@ def supprimer_toutes_indispos(request: Request, db: Session = Depends(get_db),
 # Planning
 # ---------------------------------------------------------------------------
 def _mois_valide(annee: Optional[int], mois: Optional[int]):
-    aujourd_hui = date.today()
+    aujourd_hui = services.aujourdhui()
     annee = annee if annee and 2000 <= annee <= 2100 else aujourd_hui.year
     mois = mois if mois and 1 <= mois <= 12 else aujourd_hui.month
     return annee, mois
@@ -983,7 +1009,7 @@ def get_generateur(request: Request, annee: Optional[int] = None, mois: Optional
     precedent, suivant = services.mois_voisins(annee, mois)
     return render(request, "generateur.html", current_eglise=eglise, planning=planning,
                   proposition=proposition, changements=changements,
-                  precedent=precedent, suivant=suivant, aujourd_hui=date.today(),
+                  precedent=precedent, suivant=suivant, aujourd_hui=services.aujourdhui(),
                   prochain=services.prochain_dimanche())
 
 
@@ -1193,11 +1219,13 @@ def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = 
     gabarits = {m: gabarit(m) for m in ("ejp", "icc")}
     existant = db.query(models.Deroule).filter(models.Deroule.eglise_id == eglise.id, models.Deroule.date == jour).first()
     data = lire(existant) if existant else None
-    if data is not None and data.get("modele", "ejp") == org_cle:
-        data = completer(data, org_cle)
-        gabarits[org_cle] = data  # le déroulé de ce culte fait foi pour son modèle
+    if data is not None:
+        # Le déroulé enregistré pour ce culte s'affiche toujours, même fait avec l'autre modèle (ICC / EJP) :
+        # c'est lui qu'utilise le mode jour J, il ne doit ni disparaître de l'éditeur ni être écrasé.
+        modele = data.get("modele", "ejp") if data.get("modele", "ejp") in gabarits else org_cle
+        data = completer(data, modele)
+        gabarits[modele] = data
     else:
-        # Pas encore de déroulé pour ce culte (ou fait avec l'autre modèle avant un changement ICC / EJP)
         existant, data = None, dict(gabarits[org_cle])
     recents = (
         db.query(models.Deroule.date).filter(models.Deroule.eglise_id == eglise.id)
@@ -1211,9 +1239,11 @@ def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = 
 
 
 @app.post("/deroule")
-async def post_deroule(request: Request, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+def post_deroule(request: Request, corps=Depends(corps_json), db: Session = Depends(get_db),
+                 eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        corps = await request.json()
+        if not isinstance(corps, dict):
+            raise ValueError("JSON attendu")
         jour = lire_jour(str(corps.get("date")))
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "erreur": "Données invalides."}, status_code=400)
@@ -1288,11 +1318,9 @@ def _ecrire_etat(ligne: models.DerouleLive, etat: jourj.EtatLive) -> None:
 
 def _etat_jour_j(request: Request, db: Session, eglise: models.Eglise, jour: date) -> dict:
     """État public (JSON) du direct pour une date : étapes, position, chrono, retard."""
-    requete = db.query(models.DerouleLive).filter(models.DerouleLive.eglise_id == eglise.id,
-                                                   models.DerouleLive.date == jour)
-    if engine.dialect.name != "sqlite":
-        requete = requete.with_for_update()
-    ligne = requete.first()
+    # Lecture seule : pas de verrou (les écrans spectateurs interrogent en boucle).
+    ligne = db.query(models.DerouleLive).filter(models.DerouleLive.eglise_id == eglise.id,
+                                                models.DerouleLive.date == jour).first()
     maintenant = datetime.now(timezone.utc)
 
     if ligne:
@@ -1355,15 +1383,18 @@ def get_jour_j_etat(request: Request, date_str: str, db: Session = Depends(get_d
 
 
 @app.post("/deroule/jour-j/action")
-async def post_jour_j_action(request: Request, db: Session = Depends(get_db),
-                             eglise: models.Eglise = Depends(get_current_eglise)):
+def post_jour_j_action(request: Request, corps=Depends(corps_json), db: Session = Depends(get_db),
+                       eglise: models.Eglise = Depends(get_current_eglise)):
     try:
-        corps = await request.json()
+        if not isinstance(corps, dict):
+            raise ValueError("JSON attendu")
         jour = lire_jour(str(corps.get("date")))
         action = str(corps.get("action"))
+        version_vue = corps.get("version")
+        version_vue = int(version_vue) if version_vue is not None else None
     except Exception:  # noqa: BLE001
         return JSONResponse({"ok": False, "erreur": "Données invalides."}, status_code=400)
-    if action not in ("suivant", "stop", "reprendre", "recommencer"):
+    if action not in ("suivant", "precedent", "stop", "reprendre", "recommencer"):
         return JSONResponse({"ok": False, "erreur": "Action inconnue."}, status_code=400)
 
     requete = db.query(models.DerouleLive).filter(models.DerouleLive.eglise_id == eglise.id,
@@ -1389,10 +1420,17 @@ async def post_jour_j_action(request: Request, db: Session = Depends(get_db),
         etat = jourj.EtatLive(etapes=etapes_fig)
         db.add(ligne)
     else:
+        # Deux écrans appuient en même temps : seul le premier appui compte, l'autre reçoit l'état à jour.
+        if version_vue is not None and version_vue >= 0 and version_vue != (ligne.version or 0) \
+                and action in ("suivant", "precedent"):
+            db.rollback()
+            return JSONResponse(_etat_jour_j(request, db, eglise, jour))
         etat = _etat_depuis_ligne(ligne)
 
     if action == "suivant":
         jourj.avancer(etat, maintenant)
+    elif action == "precedent":
+        jourj.reculer(etat, maintenant)
     elif action == "stop":
         jourj.stop(etat, maintenant)
     elif action == "reprendre":
@@ -1401,7 +1439,10 @@ async def post_jour_j_action(request: Request, db: Session = Depends(get_db),
         jourj.recommencer(etat)
 
     _ecrire_etat(ligne, etat)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # « Démarrer » appuyé au même instant sur un autre écran : le sien fait foi
+        db.rollback()
     return JSONResponse(_etat_jour_j(request, db, eglise, jour))
 
 
@@ -1432,7 +1473,7 @@ def export_excel(annee: int, mois: int, db: Session = Depends(get_db), eglise: m
 # Suivi des cultes : pointage et statistiques
 # ---------------------------------------------------------------------------
 def _dernier_dimanche(jour: Optional[date] = None) -> date:
-    jour = jour or date.today()
+    jour = jour or services.aujourdhui()
     return jour - timedelta(days=(jour.weekday() + 1) % 7)
 
 
@@ -1469,7 +1510,7 @@ def _filet_import_sheet(request: Request, db: Session, eglise: models.Eglise) ->
     client = _client_sheet(eglise)
     if client is None:
         return
-    aujourd_hui = date.today()
+    aujourd_hui = services.aujourdhui()
     precedent = (aujourd_hui.replace(day=1) - timedelta(days=1))
     jours = [d for a, m in ((precedent.year, precedent.month), (aujourd_hui.year, aujourd_hui.month))
              for d in services.dimanches_du_mois(a, m) if d <= aujourd_hui]
@@ -1496,7 +1537,7 @@ def get_stats(request: Request, type: Optional[str] = None, annee: Optional[int]
                .order_by(models.Culte.date.desc()).limit(8).all())
     pointes = {c.date for c in b.cultes}
     a_pointer, jour = [], p.debut + timedelta(days=(6 - p.debut.weekday()) % 7)
-    while jour <= min(p.fin, date.today()):
+    while jour <= min(p.fin, services.aujourdhui()):
         if jour not in pointes:
             a_pointer.append(jour)
         jour += timedelta(days=7)
@@ -1559,13 +1600,12 @@ def get_recuperer_sheet(request: Request, db: Session = Depends(get_db),
 
 
 @app.post("/stats/sheet/recuperer/confirmer")
-async def post_confirmer_recuperation(request: Request, db: Session = Depends(get_db),
-                                      eglise: models.Eglise = Depends(get_current_eglise)):
+def post_confirmer_recuperation(request: Request, form=Depends(corps_form), db: Session = Depends(get_db),
+                                eglise: models.Eglise = Depends(get_current_eglise)):
     client = _client_sheet(eglise)
     if client is None:
         flash(request, "Synchronisation Google Sheet non configurée.", "attention")
         return redirect("/stats")
-    form = await request.form()
     cles = [str(c) for c in form.getlist("cle")]
     try:
         # On relit le Sheet : c'est son état actuel qui est importé, pas celui de l'aperçu affiché plus tôt.
@@ -1591,7 +1631,7 @@ def _eglise_du_sheet(db: Session) -> Optional[models.Eglise]:
 
 
 @app.post("/api/sheet/modification", include_in_schema=False)
-async def webhook_sheet(request: Request, db: Session = Depends(get_db)):
+def webhook_sheet(request: Request, corps=Depends(corps_json), db: Session = Depends(get_db)):
     """Appelé par le script Apps Script du Google Sheet à chaque modification d'un onglet mensuel."""
     import hmac
     attendu = os.getenv("SHEET_WEBHOOK_SECRET", "")
@@ -1599,7 +1639,8 @@ async def webhook_sheet(request: Request, db: Session = Depends(get_db)):
     if not attendu or not hmac.compare_digest(attendu.encode(), recu.encode()):
         return JSONResponse({"ok": False}, status_code=401)
     try:
-        corps = await request.json()
+        if not isinstance(corps, dict):
+            raise ValueError("JSON attendu")
         onglet, ligne = str(corps.get("onglet", "")), int(corps.get("ligne", 0))
         colonne = int(corps.get("colonne", 0) or 0)
     except Exception:  # noqa: BLE001
@@ -1677,12 +1718,12 @@ def get_pointage(request: Request, date_str: Optional[str] = None, db: Session =
     return render(request, "pointage.html", current_eglise=eglise, jour=jour, culte=culte, groupes=list(groupes.items()),
                   departements=noms_deps, membres=membres, a_des_stars=bool(liste_stars),
                   precedent=jour - timedelta(days=7), suivant=jour + timedelta(days=7),
-                  futur=jour > date.today())
+                  futur=jour > services.aujourdhui())
 
 
 @app.post("/stats/culte")
-async def post_pointage(request: Request, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
-    form = await request.form()
+def post_pointage(request: Request, form=Depends(corps_form), db: Session = Depends(get_db),
+                  eglise: models.Eglise = Depends(get_current_eglise)):
     try:
         jour = lire_jour(str(form.get("date")))
     except ValueError:
@@ -1692,7 +1733,9 @@ async def post_pointage(request: Request, db: Session = Depends(get_db), eglise:
     culte = stats.enregistrer_culte(db, eglise.id, jour, _entier(form.get("hommes")), _entier(form.get("femmes")), lignes,
                                      _entier(form.get("ados")), _entier(form.get("enfants")),
                                      _entier(form.get("nouveaux")), str(form.get("nouveaux_noms") or ""))
-    flash(request, f"Culte du {_format_date(jour, 'jour')} {jour.year} enregistré : {len(culte.services)} service(s).")
+    rendus = sum(1 for x in culte.services if x.servi)
+    flash(request, f"Culte du {_format_date(jour, 'jour')} {jour.year} enregistré : "
+                   f"{rendus} service{'s' if rendus > 1 else ''} rendu{'s' if rendus > 1 else ''}.")
     resultat = sheets_sync.synchroniser_culte(db, _client_sheet(eglise), culte)
     if resultat.statut == "ok" and resultat.message:  # ex. « Nouvel onglet … à vérifier à la main »
         flash(request, resultat.message, "attention")
@@ -1806,7 +1849,7 @@ def get_stars(request: Request, db: Session = Depends(get_db), eglise: models.Eg
     liste = stats.stars(db, eglise.id)
     membres = {stats.cle_nom(nom_complet(m)) for m in services.membres_ordonnes(db, eglise.id)}
     # nombre de services de chaque STAR sur les 12 derniers mois
-    depuis = date.today() - timedelta(days=365)
+    depuis = services.aujourdhui() - timedelta(days=365)
     compte: dict = defaultdict(int)
     for (servi,) in (db.query(models.Service.servi).join(models.Culte)
                      .filter(models.Service.eglise_id == eglise.id, models.Culte.date >= depuis).all()):

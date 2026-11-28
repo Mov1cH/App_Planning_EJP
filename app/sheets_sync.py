@@ -519,7 +519,7 @@ def preparer_import(db: Session, client: Optional[SheetsClient], eglise_id: int,
 
     if client is None:
         return []
-    jusqu_a = jusqu_a or date.today()
+    jusqu_a = jusqu_a or _aujourdhui()
     if jours:
         mois_a_lire = sorted({(j.year, j.month) for j in jours})
     else:
@@ -965,3 +965,8 @@ class GoogleSheetsClient(SheetsClient):
                 self._post(f"{SHEETS_API}/{self._sheet_id}/values:batchUpdate", {
                     "valueInputOption": "USER_ENTERED", "data": [{"range": cellule, "values": [[nouvelle]]}],
                 })
+
+
+def _aujourdhui():
+    from .services import aujourdhui
+    return aujourdhui()
