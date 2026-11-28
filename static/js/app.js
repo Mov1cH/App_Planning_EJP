@@ -230,7 +230,7 @@
     }
     document.addEventListener("click", function (ev) {
       var a = ev.target.closest('a[href*="/export"]');
-      if (!a || !mobile || !window.fetch || !window.File) return;
+      if (!a || a.hasAttribute("data-apercu") || !mobile || !window.fetch || !window.File) return;
       ev.preventDefault();
       var url = a.href;
       a.classList.add("is-loading");

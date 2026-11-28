@@ -1504,7 +1504,7 @@ def post_jour_j_action(request: Request, corps=Depends(corps_json), db: Session 
 
 
 @app.get("/planning/exporter/pdf")
-def export_pdf(annee: int, mois: int, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+def export_pdf(annee: int, mois: int, apercu: bool = False, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     annee, mois = _mois_valide(annee, mois)
     planning = services.construire_planning(db, eglise.id, annee, mois)
     return Response(
@@ -1512,7 +1512,7 @@ def export_pdf(annee: int, mois: int, db: Session = Depends(get_db), eglise: mod
                              config.COULEURS.get(eglise.couleur or organisation_de(eglise)["couleur"], config.COULEURS[config.COULEUR_DEFAUT]),
                              services.prochain_dimanche(), organisation_de(eglise)["cle"]),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{nom_fichier(eglise.nom_eglise, planning, "pdf")}"'},
+        headers={"Content-Disposition": f'{"inline" if apercu else "attachment"}; filename="{nom_fichier(eglise.nom_eglise, planning, "pdf")}"'},
     )
 
 
@@ -1923,7 +1923,7 @@ def supprimer_departement(dep_id: int, request: Request, db: Session = Depends(g
 
 
 @app.get("/stats/export/pdf")
-def export_stats_pdf(type: Optional[str] = None, annee: Optional[int] = None, n: Optional[int] = None,
+def export_stats_pdf(type: Optional[str] = None, annee: Optional[int] = None, n: Optional[int] = None, apercu: bool = False,
                      db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     p = _periode_demandee(type, annee, n)
     b = stats.bilan(db, eglise.id, p)
@@ -1933,7 +1933,7 @@ def export_stats_pdf(type: Optional[str] = None, annee: Optional[int] = None, n:
                "semestre": f"S{p.n}_{p.annee}", "annee": str(p.annee)}[p.type]
     fichier = base.replace("planning_", "stats_", 1).rsplit("_", 2)[0] + f"_{suffixe}.pdf"
     return Response(content=stats_pdf(eglise.nom_eglise, b, couleur, organisation_de(eglise)["cle"]),
-                    media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{fichier}"'})
+                    media_type="application/pdf", headers={"Content-Disposition": f'{"inline" if apercu else "attachment"}; filename="{fichier}"'})
 
 
 # ---------------------------------------------------------------------------

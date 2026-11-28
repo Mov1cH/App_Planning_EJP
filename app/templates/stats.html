@@ -11,7 +11,7 @@
   <div class="actions">
     <a class="btn btn-icon" href="/stats?type={{ p.type }}&annee={{ precedente.annee }}&n={{ precedente.n }}" aria-label="Période précédente">{{ icon('chevron-left') }}</a>
     <a class="btn btn-icon" href="/stats?type={{ p.type }}&annee={{ suivante.annee }}&n={{ suivante.n }}" aria-label="Période suivante">{{ icon('chevron-right') }}</a>
-    {% if not b.vide %}<a class="btn" href="/stats/export/pdf?type={{ p.type }}&annee={{ p.annee }}&n={{ p.n }}">{{ icon('download') }} PDF</a>{% endif %}
+    {% if not b.vide %}<a class="btn" href="/stats/export/pdf?type={{ p.type }}&annee={{ p.annee }}&n={{ p.n }}&apercu=1" target="_blank" rel="noopener" data-apercu>{{ icon('eye') }} Aperçu</a> <a class="btn" href="/stats/export/pdf?type={{ p.type }}&annee={{ p.annee }}&n={{ p.n }}">{{ icon('download') }} PDF</a>{% endif %}
     <details class="menu-sheet">
       <summary class="btn">{{ icon('sheet') }} Google Sheet</summary>
       <div class="menu-sheet-liste">

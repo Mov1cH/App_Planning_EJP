@@ -10,6 +10,7 @@
     <a class="btn btn-icon" href="/generateur?annee={{ precedent[0] }}&mois={{ precedent[1] }}" aria-label="Mois précédent">{{ icon('chevron-left') }}</a>
     <a class="btn btn-icon" href="/generateur?annee={{ suivant[0] }}&mois={{ suivant[1] }}" aria-label="Mois suivant">{{ icon('chevron-right') }}</a>
     {% if not planning.est_vide and not proposition %}
+    <a class="btn" href="/planning/exporter/pdf?annee={{ a }}&mois={{ m }}&apercu=1" target="_blank" rel="noopener" data-apercu>{{ icon('eye') }} Aperçu</a>
     <a class="btn" href="/planning/exporter/pdf?annee={{ a }}&mois={{ m }}">{{ icon('download') }} PDF</a>
     <a class="btn hide-sm" href="/planning/exporter/excel?annee={{ a }}&mois={{ m }}">Excel</a>
     {% endif %}
