@@ -1201,6 +1201,16 @@ def _deroule_valide(data) -> Optional[dict]:
             "pied_titre": texte(data.get("pied_titre"), 60), "pied_lignes": [texte(l, 80) for l in lignes[:6]]}
 
 
+def _noms_suggeres(db: Session, eglise_id: int) -> list:
+    """Noms proposés en saisie (STAR + membres du planning), sans doublon, triés."""
+    vus: dict = {}
+    for nom in [x.nom for x in stats.stars(db, eglise_id)] + [nom_complet(m) for m in services.membres_ordonnes(db, eglise_id)]:
+        nom = (nom or "").strip()
+        if nom:
+            vus.setdefault(nom.lower(), nom)
+    return sorted(vus.values(), key=str.lower)
+
+
 @app.get("/deroule", response_class=HTMLResponse)
 def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = Depends(get_db),
                 eglise: models.Eglise = Depends(get_current_eglise)):
@@ -1259,7 +1269,7 @@ def get_deroule(request: Request, date_str: Optional[str] = None, db: Session = 
     return render(
         request, "deroule.html", current_eglise=eglise, jour=jour, deja_enregistre=existant is not None,
         data=data, gabarits=gabarits, roles=roles, affectations=services.affectations_du_jour(db, eglise.id, jour),
-        recents=[r[0] for r in recents],
+        recents=[r[0] for r in recents], noms=_noms_suggeres(db, eglise.id),
     )
 
 

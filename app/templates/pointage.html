@@ -20,7 +20,7 @@
 {% if jour.weekday() != 6 %}<p class="notice">Cette date n'est pas un dimanche.</p>{% endif %}
 {% if futur %}<p class="notice">Ce culte n'a pas encore eu lieu : le pointage pourra être complété après.</p>{% endif %}
 
-<datalist id="membres-liste">{% for m in membres %}<option value="{{ m }}">{% endfor %}</datalist>
+<script type="application/json" id="membres-liste">{{ membres|tojson }}</script>
 
 <form id="pointage" action="/stats/culte" method="post">
   <input type="hidden" name="date" value="{{ jour.isoformat() }}">
@@ -53,8 +53,8 @@
         {% for r in rows %}
         <div class="pt-row">
           <input type="hidden" name="departement" value="{{ dep }}">
-          <input class="input" name="prevu" value="{{ r.prevu }}" list="membres-liste" placeholder="Personne prévue" aria-label="{{ dep }} : personne prévue" autocomplete="off">
-          <input class="input" name="servi" value="{{ r.servi }}" list="membres-liste" placeholder="Personne ayant servi" aria-label="{{ dep }} : personne ayant servi" autocomplete="off">
+          <input class="input" name="prevu" value="{{ r.prevu }}" data-suggest="membres-liste" placeholder="Personne prévue" aria-label="{{ dep }} : personne prévue" autocomplete="off">
+          <input class="input" name="servi" value="{{ r.servi }}" data-suggest="membres-liste" placeholder="Personne ayant servi" aria-label="{{ dep }} : personne ayant servi" autocomplete="off">
           <span class="pt-state"></span>
           <span class="pt-ops">
             <button type="button" class="fchip" data-absent>Manqué</button>
@@ -96,8 +96,8 @@
 <template id="tpl-row">
   <div class="pt-row">
     <input type="hidden" name="departement" value="">
-    <input class="input" name="prevu" value="" list="membres-liste" placeholder="Personne prévue" autocomplete="off">
-    <input class="input" name="servi" value="" list="membres-liste" placeholder="Personne ayant servi" autocomplete="off">
+    <input class="input" name="prevu" value="" data-suggest="membres-liste" placeholder="Personne prévue" autocomplete="off">
+    <input class="input" name="servi" value="" data-suggest="membres-liste" placeholder="Personne ayant servi" autocomplete="off">
     <span class="pt-state"></span>
     <span class="pt-ops">
       <button type="button" class="fchip" data-absent>Manqué</button>

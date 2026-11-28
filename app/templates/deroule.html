@@ -188,6 +188,8 @@
   </div>
 </div>
 
+<script type="application/json" id="noms-liste">{{ noms|tojson }}</script>
+
 <template id="dr-step-tpl">
   <li class="dr-step">
     <div><input class="input" type="time" data-k="debut" aria-label="Heure de début"><small data-auto></small></div>
@@ -199,7 +201,7 @@
           <option value="">Pas de rôle</option>
           {% for r in roles %}<option value="{{ r.id }}">{{ r.nom }}</option>{% endfor %}
         </select>
-        <input class="input" data-k="personne" placeholder="Responsable" maxlength="80" aria-label="Responsable">
+        <input class="input" data-k="personne" placeholder="Responsable" maxlength="80" aria-label="Responsable" autocomplete="off" data-suggest="noms-liste">
       </div>
     </div>
     <div class="ops">

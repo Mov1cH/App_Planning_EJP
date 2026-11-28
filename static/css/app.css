@@ -874,3 +874,8 @@ a.bar-name:hover { color: var(--acc); }
   .jj-plein .jj-now-title { font-size: min(5vw, 9dvh); }
   .jj-plein .jj-main { height: min(64px, 14dvh); }
 }
+
+/* Suggestions de noms (pointage, déroulé) */
+.suggest { position: absolute; z-index: 2000; margin: 0; padding: 6px; list-style: none; background: var(--white); border: 1.5px solid var(--line); border-radius: 16px; box-shadow: 0 12px 32px rgba(0,0,0,.16); }
+.suggest li { padding: 12px 14px; border-radius: 10px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.suggest li:hover, .suggest li.is-on { background: var(--acc-soft); color: var(--acc-ink); }

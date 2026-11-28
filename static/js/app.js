@@ -104,4 +104,100 @@
     form.addEventListener("change", update);
     update();
   });
+  /* --- Suggestions de noms : menu maison (le <datalist> natif est peu fiable sur iPhone) ---
+     Utilisation : <input data-suggest="id-d-un-script-json"> ; le JSON est une liste de noms. */
+  (function () {
+    var box = null, cur = null, items = [], idx = -1, cache = {}, hideTimer = null;
+    var MAX = 6;
+    var norm = function (s) { return (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); };
+    function source(input) {
+      var id = input.getAttribute("data-suggest");
+      if (!(id in cache)) {
+        var el = document.getElementById(id), data = [];
+        try { data = JSON.parse(el ? el.textContent : "[]"); } catch (e) {}
+        cache[id] = (Array.isArray(data) ? data : []).map(function (n) { return { n: String(n), k: norm(String(n)) }; });
+      }
+      return cache[id];
+    }
+    function ensure() {
+      if (box) return box;
+      box = document.createElement("ul");
+      box.className = "suggest"; box.setAttribute("role", "listbox"); box.hidden = true;
+      box.addEventListener("mousedown", function (e) { e.preventDefault(); });   // l'input garde le focus
+      box.addEventListener("click", function (e) {
+        var li = e.target.closest("li"); if (li) pick(li.getAttribute("data-v"));
+      });
+      document.body.appendChild(box);
+      return box;
+    }
+    function hide() { if (box) box.hidden = true; items = []; idx = -1; if (cur) cur.removeAttribute("aria-expanded"); }
+    function place() {
+      if (!box || box.hidden || !cur) return;
+      var r = cur.getBoundingClientRect(), vv = window.visualViewport;
+      var bas = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      var h = box.offsetHeight, sx = window.pageXOffset, sy = window.pageYOffset;
+      box.style.left = (r.left + sx) + "px"; box.style.width = r.width + "px";
+      // Pas assez de place sous le champ (clavier du téléphone) : on ouvre au-dessus.
+      var dessus = bas - r.bottom < h + 8 && r.top > h + 8;
+      box.style.top = (dessus ? r.top + sy - h - 4 : r.bottom + sy + 4) + "px";
+    }
+    function render(input) {
+      var q = norm(input.value);
+      if (!q) { hide(); return; }
+      var res = [];
+      source(input).forEach(function (m) {
+        if (m.k === q) return;
+        var i = m.k.indexOf(q);
+        if (i === -1) return;
+        res.push({ n: m.n, score: i === 0 ? 0 : m.k.indexOf(" " + q) !== -1 ? 1 : 2 });
+      });
+      res.sort(function (a, b) { return a.score - b.score; });
+      items = res.slice(0, MAX); idx = -1; cur = input;
+      if (!items.length) { hide(); return; }
+      var ul = ensure();
+      ul.innerHTML = "";
+      items.forEach(function (m, i) {
+        var li = document.createElement("li");
+        li.setAttribute("role", "option"); li.setAttribute("data-v", m.n); li.setAttribute("data-i", i);
+        li.textContent = m.n; ul.appendChild(li);
+      });
+      ul.hidden = false; input.setAttribute("aria-expanded", "true");
+      place();
+    }
+    function mark(i) {
+      idx = i;
+      Array.prototype.forEach.call(box.children, function (li, j) { li.classList.toggle("is-on", j === i); });
+    }
+    function pick(v) {
+      if (!cur) return;
+      var input = cur;
+      input.value = v;
+      hide();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    document.addEventListener("input", function (e) {
+      var t = e.target;
+      if (t && t.matches && t.matches("input[data-suggest]") && e.isTrusted !== false) render(t);
+    });
+    document.addEventListener("focusin", function (e) {
+      var t = e.target;
+      clearTimeout(hideTimer);
+      if (t && t.matches && t.matches("input[data-suggest]")) { t.setAttribute("autocapitalize", "words"); t.setAttribute("autocorrect", "off"); t.spellcheck = false; cur = t; render(t); }
+      else hide();
+    });
+    document.addEventListener("focusout", function (e) {
+      if (e.target === cur) hideTimer = setTimeout(hide, 180);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (!box || box.hidden || e.target !== cur) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); mark((idx + 1) % items.length); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); mark(idx <= 0 ? items.length - 1 : idx - 1); }
+      else if (e.key === "Enter" && idx >= 0) { e.preventDefault(); pick(items[idx].n); }
+      else if (e.key === "Escape") hide();
+    });
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", place);
+  })();
 })();
