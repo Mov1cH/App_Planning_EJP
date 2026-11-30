@@ -940,3 +940,6 @@ html[data-theme="sombre"] .week.next .slot { border-top-color: #DADCD7; }
 html[data-theme="sombre"] .week.next .slot-who { color: #121412; }
 html[data-theme="sombre"] .week.next .slot-missing { background: #121412; color: #fff; }
 html[data-theme="sombre"] .week.next .slot.is-changed .slot-who { box-shadow: inset 0 -.42em 0 color-mix(in srgb, var(--acc) 25%, transparent); }
+/* Mode sombre : surlignage des cases modifiées dans le vert de l'église, bien visible */
+html[data-theme="sombre"] .week:not(.next) .slot.is-changed .slot-who { box-shadow: inset 0 -.42em 0 color-mix(in srgb, var(--acc) 90%, #fff); }
+html[data-theme="sombre"] .week.next .slot.is-changed .slot-who { box-shadow: inset 0 -.42em 0 color-mix(in srgb, var(--acc) 32%, #fff); }
