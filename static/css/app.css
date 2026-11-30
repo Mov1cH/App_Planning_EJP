@@ -933,5 +933,10 @@ button.rail-link { width: 76px; background: none; border: 0; font-family: inheri
 /* Mode sombre : « Ce dimanche » ressort nettement des autres semaines */
 html[data-theme="sombre"] .week:not(.next) { background: var(--white); }
 html[data-theme="sombre"] .week:not(.next) .slot { border-top-color: var(--line); }
-html[data-theme="sombre"] .week.next { background: color-mix(in srgb, var(--acc) 78%, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 40%, #fff); }
-html[data-theme="sombre"] .week.next .week-label, html[data-theme="sombre"] .week.next .slot-role { color: rgba(255,255,255,.78); }
+html[data-theme="sombre"] .week.next { background: #F4F5F2; color: #121412; box-shadow: none; }
+html[data-theme="sombre"] .week.next .week-day { color: #121412; }
+html[data-theme="sombre"] .week.next .week-label, html[data-theme="sombre"] .week.next .slot-role { color: #5C625D; }
+html[data-theme="sombre"] .week.next .slot { border-top-color: #DADCD7; }
+html[data-theme="sombre"] .week.next .slot-who { color: #121412; }
+html[data-theme="sombre"] .week.next .slot-missing { background: #121412; color: #fff; }
+html[data-theme="sombre"] .week.next .slot.is-changed .slot-who { box-shadow: inset 0 -.42em 0 color-mix(in srgb, var(--acc) 25%, transparent); }
