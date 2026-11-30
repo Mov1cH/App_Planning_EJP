@@ -18,23 +18,5 @@
 </ul>
 {% endfor %}
 <div class="group-label">Affichage</div>
-<div class="theme-choix" role="radiogroup" aria-label="Thème">
-  <button type="button" role="radio" data-theme-choix="clair">Clair</button>
-  <button type="button" role="radio" data-theme-choix="sombre">Sombre</button>
-  <button type="button" role="radio" data-theme-choix="auto">Comme le téléphone</button>
-</div>
-<script>
-(function () {
-  var boutons = document.querySelectorAll("[data-theme-choix]");
-  function appliquer(t) {
-    try { localStorage.setItem("theme", t); } catch (e) {}
-    var d = t === "sombre" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
-    document.documentElement.dataset.theme = d ? "sombre" : "clair";
-    boutons.forEach(function (b) { b.setAttribute("aria-checked", b.dataset.themeChoix === t ? "true" : "false"); });
-  }
-  var actuel = "auto"; try { actuel = localStorage.getItem("theme") || "auto"; } catch (e) {}
-  appliquer(actuel);
-  boutons.forEach(function (b) { b.addEventListener("click", function () { appliquer(b.dataset.themeChoix); }); });
-})();
-</script>
+{% include "_theme.html" %}
 {% endblock %}

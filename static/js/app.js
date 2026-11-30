@@ -247,3 +247,27 @@
     });
   })();
 })();
+
+// Thème clair / sombre : choix dans Plus et Mon compte, bascule rapide dans le rail (ordinateur)
+(function () {
+  function lire() { try { return localStorage.getItem("theme") || "auto"; } catch (e) { return "auto"; } }
+  function appliquer(t) {
+    try { localStorage.setItem("theme", t); } catch (e) {}
+    var d = t === "sombre" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = d ? "sombre" : "clair";
+    document.querySelectorAll("[data-theme-choix]").forEach(function (b) {
+      b.setAttribute("aria-checked", b.dataset.themeChoix === t ? "true" : "false");
+    });
+  }
+  function init() {
+    appliquer(lire());
+    document.addEventListener("click", function (ev) {
+      var c = ev.target.closest("[data-theme-choix]");
+      if (c) { appliquer(c.dataset.themeChoix); return; }
+      if (ev.target.closest("[data-theme-bascule]")) {
+        appliquer(document.documentElement.dataset.theme === "sombre" ? "clair" : "sombre");
+      }
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+})();

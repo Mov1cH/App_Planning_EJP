@@ -889,7 +889,10 @@ html[data-theme="sombre"] {
   color-scheme: dark;
   --ink: #E9EAE6; --on-ink: #121412;
   --text: #E9EAE6; --muted: #A4A7A1; --faint: #777A75; --line: #303431; --paper: #1A1D1B; --white: #232724;
-  --acc-soft: color-mix(in srgb, var(--acc) 22%, #232724); --acc-light: color-mix(in srgb, var(--acc) 45%, #232724);
+  /* !important : l'accent de l'église est posé en style inline sur <html> et l'emporterait sinon */
+  --acc-soft: color-mix(in srgb, var(--acc) 30%, #232724) !important;
+  --acc-light: color-mix(in srgb, var(--acc) 35%, #E9EAE6) !important;
+  --acc-ink: color-mix(in srgb, var(--acc) 30%, #FFFFFF) !important;
   --alert: #F08A63; --alert-soft: #3A231A; --ok: #6FC49A;
 }
 html[data-theme="sombre"] body { background: var(--paper); color: var(--text); }
@@ -921,3 +924,9 @@ html[data-theme="sombre"] .page-title span, html[data-theme="sombre"] .page-sub 
 .code-erreur{color:var(--acc)}
 html[data-theme="sombre"] .code-erreur{color:color-mix(in srgb,var(--acc) 40%,#fff)}
 html[data-theme="sombre"] .hero-block .btn:hover { background: #121412; border-color: #121412; color: #fff; }
+
+html[data-theme="sombre"] .slot { border-top-color: var(--line); }
+html[data-theme="sombre"] .week:not(.next) .slot { border-top-color: color-mix(in srgb, var(--acc) 45%, #232724); }
+html[data-theme="sombre"] .week:not(.next) .week-day { color: color-mix(in srgb, var(--acc) 40%, #fff); }
+html[data-theme="sombre"] .bar { background: #2E332F; }
+button.rail-link { width: 100%; background: none; border: 0; font: inherit; cursor: pointer; }
