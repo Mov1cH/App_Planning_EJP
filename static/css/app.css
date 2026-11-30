@@ -929,4 +929,9 @@ html[data-theme="sombre"] .slot { border-top-color: var(--line); }
 html[data-theme="sombre"] .week:not(.next) .slot { border-top-color: color-mix(in srgb, var(--acc) 45%, #232724); }
 html[data-theme="sombre"] .week:not(.next) .week-day { color: color-mix(in srgb, var(--acc) 40%, #fff); }
 html[data-theme="sombre"] .bar { background: #2E332F; }
-button.rail-link { width: 100%; background: none; border: 0; font: inherit; cursor: pointer; }
+button.rail-link { width: 76px; background: none; border: 0; font-family: inherit; cursor: pointer; }
+/* Mode sombre : « Ce dimanche » ressort nettement des autres semaines */
+html[data-theme="sombre"] .week:not(.next) { background: var(--white); }
+html[data-theme="sombre"] .week:not(.next) .slot { border-top-color: var(--line); }
+html[data-theme="sombre"] .week.next { background: color-mix(in srgb, var(--acc) 78%, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 40%, #fff); }
+html[data-theme="sombre"] .week.next .week-label, html[data-theme="sombre"] .week.next .slot-role { color: rgba(255,255,255,.78); }
