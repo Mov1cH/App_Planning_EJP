@@ -791,7 +791,7 @@ def nom_fichier_predication(nom: Optional[str], annee: int, mois: int) -> str:
 
 
 def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: int, mois: int,
-                      lignes, titre: str, sous_titre: str, vide: str, style: str = "vert") -> bytes:
+                      lignes, titre: str, sous_titre: str, vide: str, style: str = "blanc") -> bytes:
     """Image 1080 × 1350 (format portrait des messageries) aux couleurs de l'église.
 
     ``lignes`` : liste de (date, texte principal, discret). Une ligne « discrète » est atténuée (culte unique).
@@ -805,18 +805,23 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
     acc, clair, blanc, noir = rgb(couleur["acc"]), rgb(couleur["light"]), (255, 255, 255), (17, 18, 17)
     gris = (107, 109, 115)
     if style == "blanc":
-        P = dict(fond=blanc, haut=blanc, titre=noir, second=gris, numero=acc, texte=noir, discret=(150, 152, 148),
-                 filet=(226, 227, 223), logo="teinte", filigrane=(acc, 0.06), bande=0)
+        P = dict(fond=blanc, haut=blanc, titre=noir, second=gris, numero=acc, texte=noir, discret=None,
+                 date=acc, filet=(226, 227, 223), logo="teinte", filigrane=(acc, 0.06), bande=0)
     elif style == "bandeau":
         P = dict(fond=blanc, haut=acc, titre=blanc, second_haut=clair, second=gris, numero=acc, texte=noir,
-                 discret=(150, 152, 148), filet=(226, 227, 223), logo="blanc", filigrane=(acc, 0.05), bande=540)
+                 discret=(112, 114, 110), filet=(226, 227, 223), logo="blanc", filigrane=(acc, 0.05), bande=540)
     elif style == "nuit":
         P = dict(fond=(22, 24, 23), haut=(22, 24, 23), titre=blanc, second=(160, 163, 158), numero=mix(acc, blanc, 0.45),
-                 texte=blanc, discret=(130, 133, 128), filet=(48, 52, 50), logo="blanc", filigrane=(blanc, 0.05), bande=0)
+                 texte=blanc, discret=(178, 181, 176), filet=(48, 52, 50), logo="blanc", filigrane=(blanc, 0.05), bande=0)
     else:
         P = dict(fond=acc, haut=acc, titre=blanc, second=clair, numero=blanc, texte=blanc, discret=clair,
                  filet=mix(clair, acc, 0.4), logo="blanc", filigrane=(blanc, 0.14), bande=0)
     P.setdefault("second_haut", P["second"])
+    P.setdefault("date", P["second"])
+    if P["discret"] is None:  # pas d'atténuation : les cultes uniques se lisent comme les autres dimanches
+        P["discret_num"], P["discret"] = P["numero"], P["texte"]
+    else:
+        P["discret_num"] = P["discret"]
 
     im = Image.new("RGB", (W, H), P["fond"])
     d = ImageDraw.Draw(im)
@@ -891,14 +896,14 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
             premier = True
             haut = y + (pas - grand_t) // 2 - 6
             d.text((M - 2, haut), f"{jour.day:02d}", font=fonte("InterDisplay-ExtraBold", grand_t),
-                   fill=P["discret"] if discret else P["numero"])
+                   fill=P["discret_num"] if discret else P["numero"])
             x = M + int(grand_t * 1.45) + 24
             larg = W - M - x
             p1 = fonte("Inter-Bold", 40 if pas >= 120 else 34)
             texte = coupe(principal, p1, larg)[:2]
             ty = y + pas // 2 - (len(texte) * 46 + 36) // 2
             d.text((x, ty), f"{JOURS_FR[jour.weekday()].capitalize()} {jour.day} {MOIS_FR[jour.month].lower()}",
-                   font=fonte("Inter-Regular", 28), fill=P["second"])
+                   font=fonte("Inter-SemiBold", 28), fill=P["date"])
             ty += 38
             for l in texte:
                 d.text((x, ty), l, font=p1, fill=P["discret"] if discret else P["texte"])
