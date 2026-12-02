@@ -814,7 +814,7 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
         grand = Image.open(ASSETS / "mark-white.png").convert("RGBA")
         gh = 900
         grand = grand.resize((int(grand.width * gh / grand.height), gh))
-        a = grand.getchannel("A").point(lambda v: int(v * 0.07))
+        a = grand.getchannel("A").point(lambda v: int(v * 0.14))
         grand.putalpha(a)
         im.paste(grand, (W - grand.width + 160, H - gh + 120), grand)
     except Exception:  # noqa: BLE001
