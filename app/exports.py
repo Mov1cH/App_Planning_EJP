@@ -791,7 +791,7 @@ def nom_fichier_predication(nom: Optional[str], annee: int, mois: int) -> str:
 
 
 def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: int, mois: int,
-                      lignes, titre: str, sous_titre: str, vide: str, style: str = "blanc") -> bytes:
+                      lignes, titre: str, sous_titre: str, vide: str, style: str = "bandeau") -> bytes:
     """Image 1080 × 1350 (format portrait des messageries) aux couleurs de l'église.
 
     ``lignes`` : liste de (date, texte principal, discret). Une ligne « discrète » est atténuée (culte unique).
@@ -809,7 +809,7 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
                  date=acc, filet=(226, 227, 223), logo="teinte", filigrane=(acc, 0.22), bande=0)
     elif style == "bandeau":
         P = dict(fond=blanc, haut=acc, titre=blanc, second_haut=clair, second=gris, numero=acc, texte=noir,
-                 discret=(112, 114, 110), filet=(226, 227, 223), logo="blanc", filigrane=(acc, 0.05), bande=540)
+                 discret=None, date=acc, filet=(226, 227, 223), logo="blanc", filigrane=(acc, 0.22), bande=540)
     elif style == "nuit":
         P = dict(fond=(22, 24, 23), haut=(22, 24, 23), titre=blanc, second=(160, 163, 158), numero=mix(acc, blanc, 0.45),
                  texte=blanc, discret=(178, 181, 176), filet=(48, 52, 50), logo="blanc", filigrane=(blanc, 0.05), bande=0)
