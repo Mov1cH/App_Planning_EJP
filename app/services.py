@@ -614,6 +614,44 @@ def annuler_culte_unique(db: Session, eglise_id: int, jour: date) -> int:
     return remis
 
 
+def _sans_accent(texte: str) -> str:
+    import unicodedata
+    return unicodedata.normalize("NFKD", texte).encode("ascii", "ignore").decode().lower()
+
+
+@dataclass
+class Predication:
+    annee: int
+    mois: int
+    roles: List[str]
+    dimanches: List[Tuple[date, List[str], Optional[str]]]  # (dimanche, prédicateurs, libellé culte unique)
+
+    @property
+    def predicateurs(self) -> Dict[str, List[date]]:
+        """Chaque prédicateur et ses dimanches, dans l'ordre de passage."""
+        par_nom: Dict[str, List[date]] = {}
+        for jour, noms, unique in self.dimanches:
+            if not unique:
+                for nom in noms:
+                    par_nom.setdefault(nom, []).append(jour)
+        return par_nom
+
+
+def planning_predication(db: Session, eglise_id: int, annee: int, mois: int) -> Predication:
+    """Le planning du mois limité aux rôles de prédication (« Prédication », « Prédication - Exhortation »…)."""
+    vue = construire_planning(db, eglise_id, annee, mois)
+    lignes = [l for l in vue.lignes if "predic" in _sans_accent(l.role.nom)]
+    dimanches = []
+    for j, jour in enumerate(vue.dimanches):
+        noms: List[str] = []
+        for l in lignes:
+            for nom in l.cellules[j].noms:
+                if nom not in noms:
+                    noms.append(nom)
+        dimanches.append((jour, noms, vue.uniques.get(jour)))
+    return Predication(annee, mois, [l.role.nom for l in lignes], dimanches)
+
+
 def affectations_du_jour(db: Session, eglise_id: int, jour: date) -> Dict[int, str]:
     lignes = (
         db.query(models.Planning)

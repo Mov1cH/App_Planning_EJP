@@ -958,3 +958,12 @@ html[data-theme="sombre"] .week.next .unique-note, html[data-theme="sombre"] .we
 html[data-theme="sombre"] .week.next .unique { border-top-color: #DADCD7; }
 .unique-home { font-weight: 800; font-size: 22px; line-height: 1.2; margin-top: 6px; }
 @media print { .unique-ajout, .unique form { display: none; } }
+
+/* Planning de prédication : une image par prédicateur */
+.pred-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 28px 22px; margin-top: 8px; }
+.pred-carte { margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.pred-carte img { display: block; width: 100%; height: auto; border-radius: 14px; }
+.pred-carte figcaption { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.pred-nom { font-weight: 700; font-size: 16px; }
+.pred-dates { color: var(--muted); font-size: 13.5px; margin-bottom: 8px; }
+@media (max-width: 560px) { .pred-grille { grid-template-columns: 1fr 1fr; gap: 22px 12px; } .pred-carte { min-width: 0; } .pred-carte figcaption { align-items: stretch; } .pred-carte .btn { font-size: 13px; padding-inline: 8px; justify-content: center; } .pred-carte .btn svg { display: none; } }

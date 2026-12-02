@@ -3,6 +3,7 @@ import csv
 import io
 import re
 import unicodedata
+from typing import Optional
 
 
 from .config import BASE_DIR
@@ -775,3 +776,100 @@ def _aujourdhui():
 def stats_arrondi(x):
     from .stats import arrondi
     return arrondi(x)
+
+
+# ---------------------------------------------------------------------------
+# Planning de prédication en image (JPG à envoyer aux prédicateurs)
+# ---------------------------------------------------------------------------
+JOURS_FR = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+
+
+def nom_fichier_predication(nom: Optional[str], annee: int, mois: int) -> str:
+    base = unicodedata.normalize("NFKD", nom or "tous").encode("ascii", "ignore").decode()
+    base = re.sub(r"[^a-zA-Z0-9]+", "_", base).strip("_").lower() or "predicateur"
+    return f"predication_{base}_{mois:02d}_{annee}.jpg"
+
+
+def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: int, mois: int,
+                      lignes, titre: str, sous_titre: str, vide: str) -> bytes:
+    """Image 1080 × 1350 (format portrait des messageries) aux couleurs de l'église.
+
+    ``lignes`` : liste de (date, texte principal, discret). Une ligne « discrète » est grisée (culte unique)."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    W, H, M = 1080, 1350, 84
+    fonte = lambda nom, t: ImageFont.truetype(str(ASSETS_FONTS / f"{nom}.ttf"), t)  # noqa: E731
+    rgb = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))  # noqa: E731
+    fond, clair, blanc = rgb(couleur["acc"]), rgb(couleur["light"]), (255, 255, 255)
+    im = Image.new("RGB", (W, H), fond)
+    d = ImageDraw.Draw(im)
+
+    # Logo de l'église, en blanc, en haut à gauche ; grand filigrane en bas à droite
+    try:
+        mark = Image.open(ASSETS / ("icc-logo.png" if organisation == "icc" else "mark-white.png")).convert("RGBA")
+        h = 92
+        mark = mark.resize((int(mark.width * h / mark.height), h), Image.LANCZOS)
+        mark.putalpha(mark.getchannel("A").point(lambda v: min(255, v * 3)))
+        im.paste(mark, (M, M), mark)
+        grand = Image.open(ASSETS / "mark-white.png").convert("RGBA")
+        gh = 900
+        grand = grand.resize((int(grand.width * gh / grand.height), gh))
+        a = grand.getchannel("A").point(lambda v: int(v * 0.07))
+        grand.putalpha(a)
+        im.paste(grand, (W - grand.width + 160, H - gh + 120), grand)
+    except Exception:  # noqa: BLE001
+        pass
+
+    def coupe(texte, police, largeur):
+        mots, lignes_, cour = texte.split(), [], ""
+        for m in mots:
+            essai = (cour + " " + m).strip()
+            if d.textlength(essai, font=police) <= largeur or not cour:
+                cour = essai
+            else:
+                lignes_.append(cour); cour = m
+        if cour:
+            lignes_.append(cour)
+        return lignes_
+
+    y = 290
+    d.text((M, y), sous_titre, font=fonte("Inter-SemiBold", 36), fill=clair)
+    y += 62
+    t = 118
+    police = fonte("InterDisplay-ExtraBold", t)
+    while t > 70 and any(d.textlength(l, font=police) > W - 2 * M for l in coupe(titre, police, W - 2 * M)):
+        t -= 6; police = fonte("InterDisplay-ExtraBold", t)
+    for l in coupe(titre, police, W - 2 * M)[:2]:
+        d.text((M - 4, y), l, font=police, fill=blanc)
+        y += int(t * 0.98)
+    d.text((M, y + 6), f"{MOIS_FR[mois]} {annee}", font=fonte("Inter-SemiBold", 40), fill=clair)
+    y += 100
+
+    if not lignes:
+        d.text((M, y + 30), vide, font=fonte("Inter-Regular", 38), fill=clair)
+    else:
+        n = len(lignes)
+        pas = min(150, (H - 140 - y) // max(1, n))
+        grand_t = min(96, int(pas * 0.66))
+        for jour, principal, discret in lignes:
+            d.line((M, y, W - M, y), fill=tuple(int(c * 0.6 + f * 0.4) for c, f in zip(clair, fond)), width=2)
+            haut = y + (pas - grand_t) // 2 - 6
+            d.text((M - 2, haut), f"{jour.day:02d}", font=fonte("InterDisplay-ExtraBold", grand_t), fill=blanc)
+            x = M + int(grand_t * 1.45) + 24
+            larg = W - M - x
+            p1 = fonte("Inter-Bold", 40 if pas >= 120 else 34)
+            texte = coupe(principal, p1, larg)[:2]
+            ty = y + pas // 2 - (len(texte) * 46 + 36) // 2
+            d.text((x, ty), f"{JOURS_FR[jour.weekday()].capitalize()} {jour.day} {MOIS_FR[jour.month].lower()}",
+                   font=fonte("Inter-Regular", 28), fill=clair)
+            ty += 38
+            for l in texte:
+                d.text((x, ty), l, font=p1, fill=clair if discret else blanc)
+                ty += 46
+            y += pas
+        d.line((M, y, W - M, y), fill=tuple(int(c * 0.6 + f * 0.4) for c, f in zip(clair, fond)), width=2)
+
+    d.text((M, H - 92), nom_eglise, font=fonte("Inter-SemiBold", 28), fill=clair)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=92, optimize=True)
+    return buf.getvalue()

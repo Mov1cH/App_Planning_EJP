@@ -13,6 +13,7 @@
     <a class="btn" href="/planning/exporter/pdf?annee={{ a }}&mois={{ m }}&apercu=1" target="_blank" rel="noopener" data-apercu>{{ icon('eye') }} Aperçu</a>
     <a class="btn" href="/planning/exporter/pdf?annee={{ a }}&mois={{ m }}">{{ icon('download') }} PDF</a>
     <a class="btn hide-sm" href="/planning/exporter/excel?annee={{ a }}&mois={{ m }}">Excel</a>
+    <a class="btn" href="/planning/predication?annee={{ a }}&mois={{ m }}">{{ icon('mic') }} Prédicateurs</a>
     {% endif %}
     {% if not proposition %}
     <form action="/generer_planning" method="post">
