@@ -1556,24 +1556,17 @@ def get_predication(request: Request, annee: Optional[int] = None, mois: Optiona
 
 
 @app.get("/planning/export/predication.jpg")
-def export_predication(annee: int, mois: int, nom: Optional[str] = None, apercu: bool = False,
+def export_predication(annee: int, mois: int, apercu: bool = False,
                        db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     from app import exports
     annee, mois = _mois_valide(annee, mois)
     pred = services.planning_predication(db, eglise.id, annee, mois)
-    if nom:
-        dates = pred.predicateurs.get(nom)
-        if dates is None:
-            return Response("Prédicateur introuvable pour ce mois.", status_code=404)
-        lignes = [(j, "Prédication", False) for j in dates]
-        titre, sous_titre = nom, "Ton planning de prédication"
-    else:
-        lignes = [(j, unique or (", ".join(noms) if noms else "À pourvoir"), bool(unique) or not noms)
-                  for j, noms, unique in pred.dimanches]
-        titre, sous_titre = "Prédication", "Planning des prédicateurs"
+    lignes = [(j, unique or (", ".join(noms) if noms else "À pourvoir"), bool(unique) or not noms)
+              for j, noms, unique in pred.dimanches]
+    titre, sous_titre = "Prédication", "Planning des prédicateurs"
     image = exports.image_predication(eglise.nom_eglise, _couleur_eglise(eglise), organisation_de(eglise)["cle"],
                                       annee, mois, lignes, titre, sous_titre, "Pas de prédication ce mois-ci.")
-    fichier = exports.nom_fichier_predication(nom, annee, mois)
+    fichier = exports.nom_fichier_predication(None, annee, mois)
     return Response(content=image, media_type="image/jpeg", headers={
         "Content-Disposition": f'{"inline" if apercu else "attachment"}; filename="{fichier}"',
         "Cache-Control": "private, no-store"})

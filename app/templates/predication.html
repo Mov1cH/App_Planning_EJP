@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1 class="page-title">Prédication <span class="year year-acc">{{ MOIS_FR[mois]|lower }} {{ annee }}</span></h1>
-    <p class="page-sub">Une image par prédicateur, à lui envoyer directement.{% if pred.roles %} Rôle{{ 's' if pred.roles|length > 1 }} pris en compte : {{ pred.roles|join(', ') }}.{% endif %}</p>
+    <p class="page-sub">Le planning des prédicateurs du mois, en image à envoyer.{% if pred.roles %} Rôle{{ 's' if pred.roles|length > 1 }} pris en compte : {{ pred.roles|join(', ') }}.{% endif %}</p>
   </div>
   <div class="actions">
     <a class="btn btn-icon" href="/planning/predication?annee={{ precedent[0] }}&mois={{ precedent[1] }}" aria-label="Mois précédent">{{ icon('chevron-left') }}</a>
@@ -19,37 +19,18 @@
   <p>Aucun rôle de prédication trouvé. Le nom d'un rôle doit contenir « prédication » (par exemple « Prédication - Exhortation »).</p>
   <a class="btn" href="/roles">Voir les rôles</a>
 </div>
-{% elif not pred.predicateurs %}
+{% elif not pred.predicateurs and not pred.dimanches|selectattr(2)|list %}
 <div class="empty">
   <p>Personne n'est encore prévu à la prédication en {{ MOIS_FR[mois]|lower }}.</p>
   <a class="btn" href="/generateur?{{ q }}">Ouvrir le planning</a>
 </div>
 {% else %}
-<div class="pred-grille">
-  {% for nom, dates in pred.predicateurs.items() %}
-  {% set url = '/planning/export/predication.jpg?' ~ q ~ '&nom=' ~ (nom|urlencode) %}
-  <figure class="pred-carte">
-    <a href="{{ url }}&apercu=1" target="_blank" rel="noopener" data-apercu aria-label="Voir l'image de {{ nom }} en grand">
-      <img src="{{ url }}&apercu=1" alt="Planning de prédication de {{ nom }}" loading="lazy" width="1080" height="1350">
-    </a>
-    <figcaption>
-      <span class="pred-nom">{{ nom }}</span>
-      <span class="pred-dates">{% for j in dates %}{{ j.day }}{{ ', ' if not loop.last }}{% endfor %} {{ MOIS_FR[mois]|lower }}</span>
-      <a class="btn" href="{{ url }}">{{ icon('download') }} Télécharger en JPG</a>
-    </figcaption>
-  </figure>
-  {% endfor %}
-  {% set url = '/planning/export/predication.jpg?' ~ q %}
-  <figure class="pred-carte">
-    <a href="{{ url }}&apercu=1" target="_blank" rel="noopener" data-apercu aria-label="Voir l'image de tous les prédicateurs en grand">
-      <img src="{{ url }}&apercu=1" alt="Planning de prédication du mois" loading="lazy" width="1080" height="1350">
-    </a>
-    <figcaption>
-      <span class="pred-nom">Tous les prédicateurs</span>
-      <span class="pred-dates">Le mois entier sur une image</span>
-      <a class="btn" href="{{ url }}">{{ icon('download') }} Télécharger en JPG</a>
-    </figcaption>
-  </figure>
-</div>
+{% set url = '/planning/export/predication.jpg?' ~ q %}
+<figure class="pred-mois">
+  <a href="{{ url }}&apercu=1" target="_blank" rel="noopener" data-apercu aria-label="Voir l'image en grand">
+    <img src="{{ url }}&apercu=1" alt="Planning de prédication de {{ MOIS_FR[mois]|lower }} {{ annee }}" width="1080" height="1350">
+  </a>
+  <figcaption><a class="btn btn-acc" href="{{ url }}">{{ icon('download') }} Télécharger en JPG</a></figcaption>
+</figure>
 {% endif %}
 {% endblock %}

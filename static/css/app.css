@@ -967,3 +967,5 @@ html[data-theme="sombre"] .week.next .unique { border-top-color: #DADCD7; }
 .pred-nom { font-weight: 700; font-size: 16px; }
 .pred-dates { color: var(--muted); font-size: 13.5px; margin-bottom: 8px; }
 @media (max-width: 560px) { .pred-grille { grid-template-columns: 1fr 1fr; gap: 22px 12px; } .pred-carte { min-width: 0; } .pred-carte figcaption { align-items: stretch; } .pred-carte .btn { font-size: 13px; padding-inline: 8px; justify-content: center; } .pred-carte .btn svg { display: none; } }
+.pred-mois { margin: 8px 0 0; max-width: 420px; display: flex; flex-direction: column; gap: 16px; }
+.pred-mois img { display: block; width: 100%; height: auto; border-radius: 16px; }
