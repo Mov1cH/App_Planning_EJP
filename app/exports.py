@@ -806,7 +806,7 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
     gris = (107, 109, 115)
     if style == "blanc":
         P = dict(fond=blanc, haut=blanc, titre=noir, second=gris, numero=acc, texte=noir, discret=None,
-                 date=acc, filet=(226, 227, 223), logo="teinte", filigrane=(acc, 0.06), bande=0)
+                 date=acc, filet=(226, 227, 223), logo="teinte", filigrane=(acc, 0.22), bande=0)
     elif style == "bandeau":
         P = dict(fond=blanc, haut=acc, titre=blanc, second_haut=clair, second=gris, numero=acc, texte=noir,
                  discret=(112, 114, 110), filet=(226, 227, 223), logo="blanc", filigrane=(acc, 0.05), bande=540)
