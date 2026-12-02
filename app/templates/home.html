@@ -34,7 +34,7 @@
     <div class="hero-day" aria-hidden="true">{{ '%02d'|format(dimanche.day) }}</div>
     <div class="hero-month" aria-hidden="true">{{ MOIS_FR[dimanche.month] }}</div>
     <p class="hero-note">
-      {% if unique %}{{ unique }} : personne n'est en service ce dimanche.
+      {% if unique %}{{ unique }}.
       {% elif planning.est_vide or not equipe %}Le planning de {{ MOIS_FR[dimanche.month]|lower }} n'est pas encore prêt. Générez-le en tenant compte des indisponibilités.
       {% elif complet %}Toute l'équipe est en place.
       {% else %}{{ manquants }} rôle{{ 's' if manquants > 1 }} sans personne pour l'instant.{% endif %}

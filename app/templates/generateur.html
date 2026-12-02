@@ -76,7 +76,6 @@
     {% if d in vue.uniques %}
     <div class="unique">
       <span class="unique-titre">{{ vue.uniques[d] }}</span>
-      <span class="unique-note">Personne n'est en service ce dimanche.</span>
       {% if not proposition %}
       <form action="/planning/culte-unique" method="post">
         <input type="hidden" name="date_str" value="{{ d.isoformat() }}"><input type="hidden" name="action" value="annuler">

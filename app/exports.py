@@ -199,9 +199,6 @@ def planning_pdf(nom_eglise: str, planning: PlanningMois, couleur: dict, prochai
             c.setFillColor(texte); c.setFont("InterDisplay-ExtraBold", 15 * echelle)
             for l in _lignes(planning.uniques[d], "InterDisplay-ExtraBold", 15 * echelle, inner):
                 c.drawString(x + pad, yy, l); yy -= 18 * echelle
-            c.setFillColor(secondaire); c.setFont("Inter-Regular", 8.5 * echelle)
-            for l in _lignes("Personne n'est en service ce dimanche.", "Inter-Regular", 8.5 * echelle, inner):
-                yy -= 2; c.drawString(x + pad, yy, l); yy -= 11 * echelle
             continue
         for i, ligne in enumerate(roles):
             cell = ligne.cellules[j]
