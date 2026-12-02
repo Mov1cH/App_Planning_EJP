@@ -1563,7 +1563,7 @@ def export_predication(annee: int, mois: int, apercu: bool = False,
     pred = services.planning_predication(db, eglise.id, annee, mois)
     lignes = [(j, unique or (", ".join(noms) if noms else "À pourvoir"), bool(unique) or not noms)
               for j, noms, unique in pred.dimanches]
-    titre, sous_titre = "Prédication", "Planning des prédicateurs"
+    titre, sous_titre = "Prédication", ""
     image = exports.image_predication(eglise.nom_eglise, _couleur_eglise(eglise), organisation_de(eglise)["cle"],
                                       annee, mois, lignes, titre, sous_titre, "Pas de prédication ce mois-ci.")
     fichier = exports.nom_fichier_predication(None, annee, mois)

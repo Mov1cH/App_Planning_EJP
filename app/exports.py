@@ -791,92 +791,121 @@ def nom_fichier_predication(nom: Optional[str], annee: int, mois: int) -> str:
 
 
 def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: int, mois: int,
-                      lignes, titre: str, sous_titre: str, vide: str) -> bytes:
+                      lignes, titre: str, sous_titre: str, vide: str, style: str = "vert") -> bytes:
     """Image 1080 × 1350 (format portrait des messageries) aux couleurs de l'église.
 
-    ``lignes`` : liste de (date, texte principal, discret). Une ligne « discrète » est grisée (culte unique)."""
+    ``lignes`` : liste de (date, texte principal, discret). Une ligne « discrète » est atténuée (culte unique).
+    ``style`` : « vert » (fond couleur de l'église), « blanc », « bandeau » (en-tête coloré, liste sur blanc), « nuit »."""
     from PIL import Image, ImageDraw, ImageFont
 
     W, H, M = 1080, 1350, 84
     fonte = lambda nom, t: ImageFont.truetype(str(ASSETS_FONTS / f"{nom}.ttf"), t)  # noqa: E731
     rgb = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))  # noqa: E731
-    fond, clair, blanc = rgb(couleur["acc"]), rgb(couleur["light"]), (255, 255, 255)
-    im = Image.new("RGB", (W, H), fond)
-    d = ImageDraw.Draw(im)
+    mix = lambda a, b, t: tuple(int(x * (1 - t) + y * t) for x, y in zip(a, b))  # noqa: E731
+    acc, clair, blanc, noir = rgb(couleur["acc"]), rgb(couleur["light"]), (255, 255, 255), (17, 18, 17)
+    gris = (107, 109, 115)
+    if style == "blanc":
+        P = dict(fond=blanc, haut=blanc, titre=noir, second=gris, numero=acc, texte=noir, discret=(150, 152, 148),
+                 filet=(226, 227, 223), logo="teinte", filigrane=(acc, 0.06), bande=0)
+    elif style == "bandeau":
+        P = dict(fond=blanc, haut=acc, titre=blanc, second_haut=clair, second=gris, numero=acc, texte=noir,
+                 discret=(150, 152, 148), filet=(226, 227, 223), logo="blanc", filigrane=(acc, 0.05), bande=540)
+    elif style == "nuit":
+        P = dict(fond=(22, 24, 23), haut=(22, 24, 23), titre=blanc, second=(160, 163, 158), numero=mix(acc, blanc, 0.45),
+                 texte=blanc, discret=(130, 133, 128), filet=(48, 52, 50), logo="blanc", filigrane=(blanc, 0.05), bande=0)
+    else:
+        P = dict(fond=acc, haut=acc, titre=blanc, second=clair, numero=blanc, texte=blanc, discret=clair,
+                 filet=mix(clair, acc, 0.4), logo="blanc", filigrane=(blanc, 0.14), bande=0)
+    P.setdefault("second_haut", P["second"])
 
-    # Logo de l'église, en blanc, en haut à gauche ; grand filigrane en bas à droite
+    im = Image.new("RGB", (W, H), P["fond"])
+    d = ImageDraw.Draw(im)
+    if P["bande"]:
+        d.rectangle((0, 0, W, P["bande"]), fill=P["haut"])
+
+    def logo(fichier, hauteur, couleur_, alpha):
+        img = Image.open(ASSETS / fichier).convert("RGBA")
+        img = img.resize((int(img.width * hauteur / img.height), hauteur), Image.LANCZOS)
+        a_ = img.getchannel("A").point(lambda v: min(255, int(v * alpha)))
+        teinte = Image.new("RGBA", img.size, couleur_ + (0,))
+        teinte.putalpha(a_)
+        return teinte
+
+    # Grand filigrane en bas à droite, puis logo et nom de l'église en haut
     x_nom = M
     try:
-        mark = Image.open(ASSETS / ("icc-logo.png" if organisation == "icc" else "mark-white.png")).convert("RGBA")
-        h = 92
-        mark = mark.resize((int(mark.width * h / mark.height), h), Image.LANCZOS)
-        mark.putalpha(mark.getchannel("A").point(lambda v: min(255, v * 3)))
-        im.paste(mark, (M, M), mark)
-        x_nom = M + mark.width + 28
-        grand = Image.open(ASSETS / "mark-white.png").convert("RGBA")
-        gh = 900
-        grand = grand.resize((int(grand.width * gh / grand.height), gh))
-        a = grand.getchannel("A").point(lambda v: int(v * 0.14))
-        grand.putalpha(a)
-        im.paste(grand, (W - grand.width + 160, H - gh + 120), grand)
+        fc, fa = P["filigrane"]
+        g = logo("mark-white.png", 900, fc, fa)
+        im.paste(g, (W - g.width + 160, H - 900 + 120), g)
+        coul_logo = blanc if P["logo"] == "blanc" else acc
+        m = logo("icc-logo.png" if organisation == "icc" else "mark-white.png", 92, coul_logo, 3)
+        im.paste(m, (M, M), m)
+        x_nom = M + m.width + 28
     except Exception:  # noqa: BLE001
         pass
 
     def coupe(texte, police, largeur):
-        mots, lignes_, cour = texte.split(), [], ""
-        for m in mots:
-            essai = (cour + " " + m).strip()
+        mots, res, cour = texte.split(), [], ""
+        for mot in mots:
+            essai = (cour + " " + mot).strip()
             if d.textlength(essai, font=police) <= largeur or not cour:
                 cour = essai
             else:
-                lignes_.append(cour); cour = m
+                res.append(cour); cour = mot
         if cour:
-            lignes_.append(cour)
-        return lignes_
+            res.append(cour)
+        return res
 
-    y = 290
-    d.text((M, y), sous_titre, font=fonte("Inter-SemiBold", 36), fill=clair)
-    y += 62
+    p_nom = fonte("Inter-Bold", 38)
+    nom = nom_eglise
+    while d.textlength(nom, font=p_nom) > W - M - x_nom and len(nom) > 4:
+        nom = nom.rstrip("…")[:-1].rstrip() + "…"
+    d.text((x_nom, M + 46), nom, font=p_nom, fill=P["titre"], anchor="lm")
+
+    y = 300
+    if sous_titre:
+        d.text((M, y), sous_titre, font=fonte("Inter-SemiBold", 36), fill=P["second_haut"])
+        y += 62
     t = 118
     police = fonte("InterDisplay-ExtraBold", t)
     while t > 70 and any(d.textlength(l, font=police) > W - 2 * M for l in coupe(titre, police, W - 2 * M)):
         t -= 6; police = fonte("InterDisplay-ExtraBold", t)
     for l in coupe(titre, police, W - 2 * M)[:2]:
-        d.text((M - 4, y), l, font=police, fill=blanc)
+        d.text((M - 4, y), l, font=police, fill=P["titre"])
         y += int(t * 0.98)
-    d.text((M, y + 6), f"{MOIS_FR[mois]} {annee}", font=fonte("Inter-SemiBold", 40), fill=clair)
+    d.text((M, y + 6), f"{MOIS_FR[mois]} {annee}", font=fonte("Inter-SemiBold", 40), fill=P["second_haut"])
     y += 100
+    if P["bande"]:
+        y = max(y, P["bande"] + 40)
 
     if not lignes:
-        d.text((M, y + 30), vide, font=fonte("Inter-Regular", 38), fill=clair)
+        d.text((M, y + 30), vide, font=fonte("Inter-Regular", 38), fill=P["second"])
     else:
         n = len(lignes)
-        pas = min(150, (H - 140 - y) // max(1, n))
+        pas = min(150, (H - 120 - y) // max(1, n))
         grand_t = min(96, int(pas * 0.66))
+        premier = not P["bande"]
         for jour, principal, discret in lignes:
-            d.line((M, y, W - M, y), fill=tuple(int(c * 0.6 + f * 0.4) for c, f in zip(clair, fond)), width=2)
+            if premier or y > P["bande"] + 41:
+                d.line((M, y, W - M, y), fill=P["filet"], width=2)
+            premier = True
             haut = y + (pas - grand_t) // 2 - 6
-            d.text((M - 2, haut), f"{jour.day:02d}", font=fonte("InterDisplay-ExtraBold", grand_t), fill=blanc)
+            d.text((M - 2, haut), f"{jour.day:02d}", font=fonte("InterDisplay-ExtraBold", grand_t),
+                   fill=P["discret"] if discret else P["numero"])
             x = M + int(grand_t * 1.45) + 24
             larg = W - M - x
             p1 = fonte("Inter-Bold", 40 if pas >= 120 else 34)
             texte = coupe(principal, p1, larg)[:2]
             ty = y + pas // 2 - (len(texte) * 46 + 36) // 2
             d.text((x, ty), f"{JOURS_FR[jour.weekday()].capitalize()} {jour.day} {MOIS_FR[jour.month].lower()}",
-                   font=fonte("Inter-Regular", 28), fill=clair)
+                   font=fonte("Inter-Regular", 28), fill=P["second"])
             ty += 38
             for l in texte:
-                d.text((x, ty), l, font=p1, fill=clair if discret else blanc)
+                d.text((x, ty), l, font=p1, fill=P["discret"] if discret else P["texte"])
                 ty += 46
             y += pas
-        d.line((M, y, W - M, y), fill=tuple(int(c * 0.6 + f * 0.4) for c, f in zip(clair, fond)), width=2)
+        d.line((M, y, W - M, y), fill=P["filet"], width=2)
 
-    # Nom de l'église à côté du logo, en haut
-    p_nom = fonte("Inter-Bold", 38)
-    nom = nom_eglise
-    while d.textlength(nom, font=p_nom) > W - 2 * M - x_nom and len(nom) > 4:
-        nom = nom[:-2].rstrip() + "…" if not nom.endswith("…") else nom[:-2].rstrip() + "…"
-    d.text((x_nom, M + 46), nom, font=p_nom, fill=blanc, anchor="lm")
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=92, optimize=True)
     return buf.getvalue()
