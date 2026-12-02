@@ -805,12 +805,14 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
     d = ImageDraw.Draw(im)
 
     # Logo de l'église, en blanc, en haut à gauche ; grand filigrane en bas à droite
+    x_nom = M
     try:
         mark = Image.open(ASSETS / ("icc-logo.png" if organisation == "icc" else "mark-white.png")).convert("RGBA")
         h = 92
         mark = mark.resize((int(mark.width * h / mark.height), h), Image.LANCZOS)
         mark.putalpha(mark.getchannel("A").point(lambda v: min(255, v * 3)))
         im.paste(mark, (M, M), mark)
+        x_nom = M + mark.width + 28
         grand = Image.open(ASSETS / "mark-white.png").convert("RGBA")
         gh = 900
         grand = grand.resize((int(grand.width * gh / grand.height), gh))
@@ -869,7 +871,12 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
             y += pas
         d.line((M, y, W - M, y), fill=tuple(int(c * 0.6 + f * 0.4) for c, f in zip(clair, fond)), width=2)
 
-    d.text((M, H - 92), nom_eglise, font=fonte("Inter-SemiBold", 28), fill=clair)
+    # Nom de l'église à côté du logo, en haut
+    p_nom = fonte("Inter-Bold", 38)
+    nom = nom_eglise
+    while d.textlength(nom, font=p_nom) > W - 2 * M - x_nom and len(nom) > 4:
+        nom = nom[:-2].rstrip() + "…" if not nom.endswith("…") else nom[:-2].rstrip() + "…"
+    d.text((x_nom, M + 46), nom, font=p_nom, fill=blanc, anchor="lm")
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=92, optimize=True)
     return buf.getvalue()
