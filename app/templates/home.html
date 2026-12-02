@@ -22,6 +22,7 @@
   </span>
   <span class="jj-entry-go" aria-hidden="true">›</span>
 </a>
+{% set unique = planning.uniques.get(dimanche) %}
 {% set complet = equipe and not (equipe|selectattr('1.manque')|list) %}
 {% set manquants = equipe|selectattr('1.manque')|list|length %}
 <section class="hero" aria-labelledby="prochain">
@@ -33,7 +34,8 @@
     <div class="hero-day" aria-hidden="true">{{ '%02d'|format(dimanche.day) }}</div>
     <div class="hero-month" aria-hidden="true">{{ MOIS_FR[dimanche.month] }}</div>
     <p class="hero-note">
-      {% if planning.est_vide or not equipe %}Le planning de {{ MOIS_FR[dimanche.month]|lower }} n'est pas encore prêt. Générez-le en tenant compte des indisponibilités.
+      {% if unique %}{{ unique }} : personne n'est en service ce dimanche.
+      {% elif planning.est_vide or not equipe %}Le planning de {{ MOIS_FR[dimanche.month]|lower }} n'est pas encore prêt. Générez-le en tenant compte des indisponibilités.
       {% elif complet %}Toute l'équipe est en place.
       {% else %}{{ manquants }} rôle{{ 's' if manquants > 1 }} sans personne pour l'instant.{% endif %}
     </p>
@@ -50,7 +52,9 @@
   </div>
   <div class="hero-team">
     <h2>L'équipe de dimanche</h2>
-    {% if equipe %}
+    {% if unique %}
+    <p class="unique-home">{{ unique }}</p>
+    {% elif equipe %}
     <ul class="team">
       {% for role, cell in equipe %}
       <li>

@@ -129,6 +129,21 @@ class DimancheSansCulte(Base):
     date = Column(Date, index=True)
 
 
+class CulteUnique(Base):
+    """Dimanche de culte unique (ex. avec ICC) : personne n'est planifié ce jour-là.
+
+    Les affectations présentes au moment du marquage sont gardées dans ``sauvegarde`` (JSON)
+    et remises en place si le culte unique est annulé."""
+    __tablename__ = "cultes_uniques"
+    __table_args__ = (UniqueConstraint("eglise_id", "date", name="uq_culte_unique"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    eglise_id = Column(Integer, ForeignKey("eglises.id"), index=True)
+    date = Column(Date, index=True)
+    libelle = Column(String, default="Culte unique ICC x EJP")
+    sauvegarde = Column(Text, nullable=True)
+
+
 class CulteHistorique(Base):
     """Version d'un culte mise de côté avant chaque écrasement (côté site ou côté Sheet) : rien ne se perd."""
     __tablename__ = "cultes_historique"

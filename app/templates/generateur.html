@@ -73,6 +73,18 @@
       <div class="week-day">{{ '%02d'|format(d.day) }}</div>
       <div class="week-label">{{ 'Ce dimanche' if d == prochain else 'Dimanche' }}</div>
     </div>
+    {% if d in vue.uniques %}
+    <div class="unique">
+      <span class="unique-titre">{{ vue.uniques[d] }}</span>
+      <span class="unique-note">Personne n'est en service ce dimanche.</span>
+      {% if not proposition %}
+      <form action="/planning/culte-unique" method="post">
+        <input type="hidden" name="date_str" value="{{ d.isoformat() }}"><input type="hidden" name="action" value="annuler">
+        <button class="unique-btn" type="submit">Annuler le culte unique</button>
+      </form>
+      {% endif %}
+    </div>
+    {% else %}
     {% for role, cell in cellules %}
     {% if proposition %}
     <div class="slot{{ ' is-changed' if (role.id, d) in changements }}">
@@ -85,6 +97,13 @@
       {% if cell.indisponibles %}<span class="slot-alerte">⚠ Indisponible : {{ cell.indisponibles|join(', ') }}</span>{% endif %}{% if cell.en_trop %}<span class="slot-alerte">{{ cell.en_trop }} de trop</span>{% endif %}
     {% if proposition %}</div>{% else %}</a>{% endif %}
     {% endfor %}
+    {% if not proposition %}
+    <form class="unique-ajout" action="/planning/culte-unique" method="post" data-confirm="Personne ne sera en service le {{ d.day }} {{ MOIS_FR[d.month]|lower }}. Les personnes prévues sont gardées de côté et reviennent si vous annulez." data-confirm-title="Culte unique ICC x EJP ?" data-confirm-ok="Marquer culte unique">
+      <input type="hidden" name="date_str" value="{{ d.isoformat() }}"><input type="hidden" name="action" value="marquer">
+      <button class="unique-btn" type="submit">Culte unique ICC x EJP</button>
+    </form>
+    {% endif %}
+    {% endif %}
   </article>
   {% endfor %}
 </div>

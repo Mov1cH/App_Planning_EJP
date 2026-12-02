@@ -1147,6 +1147,10 @@ def post_modifier_planning(request: Request, date_str: str = Form(...), role_id:
     role = possede(db, models.Role, role_id, eglise.id)
     if not role:
         return redirect("/generateur")
+    if services.cultes_uniques(db, eglise.id, jour, jour):
+        flash(request, f"Le {_format_date(jour, 'jour')} est un culte unique : personne n'est prévu ce jour-là. "
+                       "Annulez d'abord le culte unique pour planifier quelqu'un.", "attention")
+        return redirect(f"/generateur?annee={jour.year}&mois={jour.month}")
     valides = {
         m.id for m in db.query(models.Membre).filter(models.Membre.id.in_(membres_ids or [-1]),
                                                      models.Membre.eglise_id == eglise.id)
@@ -1158,6 +1162,27 @@ def post_modifier_planning(request: Request, date_str: str = Form(...), role_id:
         db.add(models.Planning(date=jour, role_id=role.id, membre_id=membre_id, eglise_id=eglise.id))
     db.commit()
     flash(request, f"{role.nom} du {_format_date(jour, 'jour')} mis à jour.")
+    return redirect(f"/generateur?annee={jour.year}&mois={jour.month}")
+
+
+@app.post("/planning/culte-unique")
+def post_culte_unique(request: Request, date_str: str = Form(...), action: str = Form("marquer"),
+                      db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    try:
+        jour = lire_jour(date_str)
+    except ValueError:
+        return redirect("/generateur")
+    if jour.weekday() != 6:
+        return redirect(f"/generateur?annee={jour.year}&mois={jour.month}")
+    quand = f"{_format_date(jour, 'jour')}"
+    if action == "annuler":
+        remis = services.annuler_culte_unique(db, eglise.id, jour)
+        flash(request, f"Culte unique du {quand} annulé." + (
+            f" {remis} personne{'s' if remis > 1 else ''} remise{'s' if remis > 1 else ''} à son poste." if remis
+            else " Le dimanche est de nouveau à planifier."))
+    elif services.marquer_culte_unique(db, eglise.id, jour):
+        flash(request, f"{quand} : {services.LIBELLE_CULTE_UNIQUE}. Personne n'est en service ce jour-là. "
+                       "Si vous annulez, les personnes prévues seront remises.")
     return redirect(f"/generateur?annee={jour.year}&mois={jour.month}")
 
 

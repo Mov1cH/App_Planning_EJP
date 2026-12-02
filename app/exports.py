@@ -188,6 +188,21 @@ def planning_pdf(nom_eglise: str, planning: PlanningMois, couleur: dict, prochai
         c.drawString(x + pad, y_haut - 61, "Prochain culte" if actif else "Dimanche")
 
         y = y_haut - tete
+        if d in planning.uniques:
+            c.saveState()
+            c.setStrokeColor(ligne_sep); c.setLineWidth(0.6)
+            if actif:
+                c.setStrokeAlpha(0.3)
+            c.line(x + pad, y, x + col_w - pad, y)
+            c.restoreState()
+            yy = y - 24 * echelle
+            c.setFillColor(texte); c.setFont("InterDisplay-ExtraBold", 15 * echelle)
+            for l in _lignes(planning.uniques[d], "InterDisplay-ExtraBold", 15 * echelle, inner):
+                c.drawString(x + pad, yy, l); yy -= 18 * echelle
+            c.setFillColor(secondaire); c.setFont("Inter-Regular", 8.5 * echelle)
+            for l in _lignes("Personne n'est en service ce dimanche.", "Inter-Regular", 8.5 * echelle, inner):
+                yy -= 2; c.drawString(x + pad, yy, l); yy -= 11 * echelle
+            continue
         for i, ligne in enumerate(roles):
             cell = ligne.cellules[j]
             c.saveState()
@@ -235,7 +250,8 @@ def planning_csv(planning: PlanningMois) -> bytes:
     writer.writerow(["Rôle"] + [d.strftime("%d/%m/%Y") for d in planning.dimanches])
     for ligne in planning.lignes:
         writer.writerow([_cellule_sure(ligne.role.nom)]
-                        + [_cellule_sure(", ".join(c.noms)) if c.noms else "-" for c in ligne.cellules])
+                        + [planning.uniques[c.date] if c.date in planning.uniques
+                           else (_cellule_sure(", ".join(c.noms)) if c.noms else "-") for c in ligne.cellules])
     return sortie.getvalue().encode("utf-8-sig")
 
 

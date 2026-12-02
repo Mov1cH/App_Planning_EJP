@@ -125,6 +125,7 @@ class PlanningMois:
     dimanches: List[date]
     lignes: List[Ligne]
     nb_affectations: int
+    uniques: Dict[date, str] = field(default_factory=dict)  # dimanche -> « Culte unique ICC x EJP »
 
     @property
     def est_vide(self) -> bool:
@@ -152,11 +153,30 @@ class PlanningMois:
         return out
 
 
+LIBELLE_CULTE_UNIQUE = "Culte unique ICC x EJP"
+
+
+def cultes_uniques(db: Session, eglise_id: int, debut: date, fin: date) -> Dict[date, str]:
+    return {u.date: (u.libelle or LIBELLE_CULTE_UNIQUE) for u in db.query(models.CulteUnique).filter(
+        models.CulteUnique.eglise_id == eglise_id, models.CulteUnique.date >= debut, models.CulteUnique.date <= fin)}
+
+
+def _sans_service(planning: PlanningMois) -> PlanningMois:
+    """Un dimanche de culte unique n'a ni personne ni place à pourvoir."""
+    if planning.uniques:
+        for ligne in planning.lignes:
+            for cell in ligne.cellules:
+                if cell.date in planning.uniques:
+                    cell.noms, cell.quota, cell.indisponibles = [], 0, []
+    return planning
+
+
 def construire_planning(db: Session, eglise_id: int, annee: int, mois: int,
                         proposition: Optional[List[Tuple[date, int, int]]] = None) -> PlanningMois:
     debut, fin = bornes_mois(annee, mois)
     dimanches = dimanches_du_mois(annee, mois)
     roles = roles_ordonnes(db, eglise_id)
+    uniques = cultes_uniques(db, eglise_id, debut, fin)
 
     if proposition is not None:
         membres = {m.id: m for m in membres_ordonnes(db, eglise_id)}
@@ -169,7 +189,9 @@ def construire_planning(db: Session, eglise_id: int, annee: int, mois: int,
                                     for d in dimanches])
             for r in roles
         ]
-        return PlanningMois(annee, mois, dimanches, lignes, nb_affectations=len(proposition))
+        return _sans_service(PlanningMois(annee, mois, dimanches, lignes,
+                                          nb_affectations=len([a for a in proposition if a[0] not in uniques]),
+                                          uniques=uniques))
 
     affectations = (
         db.query(models.Planning)
@@ -206,7 +228,9 @@ def construire_planning(db: Session, eglise_id: int, annee: int, mois: int,
         )
         for r in roles
     ]
-    return PlanningMois(annee, mois, dimanches, lignes, nb_affectations=len(affectations))
+    return _sans_service(PlanningMois(annee, mois, dimanches, lignes,
+                                      nb_affectations=len([p for p in affectations if p.date not in uniques]),
+                                      uniques=uniques))
 
 
 # ---------------------------------------------------------------------------
@@ -273,9 +297,10 @@ def calculer_affectations(db: Session, eglise_id: int, annee: int, mois: int,
 
     sans_culte = {d for (d,) in db.query(models.DimancheSansCulte.date).filter(
         models.DimancheSansCulte.eglise_id == eglise_id)}
+    sans_culte |= set(cultes_uniques(db, eglise_id, debut, fin))
     for dimanche in dimanches_du_mois(annee, mois):
         if dimanche in sans_culte:
-            continue  # « pas de culte » ce dimanche : personne n'est planifié
+            continue  # « pas de culte » ou culte unique ce dimanche : personne n'est planifié
         deja_pris: Set[int] = set()
         for role in roles:
             exclus = deja_pris | indispo_generale[dimanche] | indispo_role[(dimanche, role.id)]
@@ -311,7 +336,10 @@ def _remplacer_mois(db: Session, eglise_id: int, annee: int, mois: int, affectat
         models.Planning.date >= debut,
         models.Planning.date <= fin,
     ).delete(synchronize_session=False)
+    uniques = cultes_uniques(db, eglise_id, debut, fin)
     for jour, role_id, membre_id in affectations:
+        if jour in uniques:
+            continue
         db.add(models.Planning(date=jour, membre_id=membre_id, role_id=role_id, eglise_id=eglise_id))
 
 
@@ -546,6 +574,44 @@ def deroule_par_defaut(roles: List[models.Role], organisation: str = "ejp", nom_
         base.update({"titre": "Déroulé " + (nom_eglise or "EJP Saint-Étienne"), "sous_titre": "Culte",
                      "couleur": "#8B5E3C", "couleur2": "#8B5E3C"})
     return base
+
+
+def marquer_culte_unique(db: Session, eglise_id: int, jour: date) -> bool:
+    """Marque un culte unique : les affectations du jour sont mises de côté (rien n'est perdu)."""
+    if db.query(models.CulteUnique).filter(models.CulteUnique.eglise_id == eglise_id,
+                                           models.CulteUnique.date == jour).first():
+        return False
+    lignes = db.query(models.Planning).filter(models.Planning.eglise_id == eglise_id, models.Planning.date == jour).all()
+    sauvegarde = json.dumps([[p.role_id, p.membre_id] for p in lignes if p.membre_id is not None])
+    db.add(models.CulteUnique(eglise_id=eglise_id, date=jour, libelle=LIBELLE_CULTE_UNIQUE, sauvegarde=sauvegarde))
+    for p in lignes:
+        db.delete(p)
+    db.commit()
+    return True
+
+
+def annuler_culte_unique(db: Session, eglise_id: int, jour: date) -> int:
+    """Annule le culte unique et remet les personnes qui étaient prévues (si elles et leur rôle existent encore)."""
+    u = db.query(models.CulteUnique).filter(models.CulteUnique.eglise_id == eglise_id,
+                                            models.CulteUnique.date == jour).first()
+    if not u:
+        return 0
+    try:
+        anciennes = json.loads(u.sauvegarde or "[]")
+    except ValueError:
+        anciennes = []
+    membres = {m.id for m in membres_ordonnes(db, eglise_id)}
+    roles = {r.id for r in roles_ordonnes(db, eglise_id)}
+    deja = {(p.role_id, p.membre_id) for p in db.query(models.Planning).filter(
+        models.Planning.eglise_id == eglise_id, models.Planning.date == jour)}
+    remis = 0
+    for role_id, membre_id in anciennes:
+        if role_id in roles and membre_id in membres and (role_id, membre_id) not in deja:
+            db.add(models.Planning(date=jour, role_id=role_id, membre_id=membre_id, eglise_id=eglise_id))
+            remis += 1
+    db.delete(u)
+    db.commit()
+    return remis
 
 
 def affectations_du_jour(db: Session, eglise_id: int, jour: date) -> Dict[int, str]:
