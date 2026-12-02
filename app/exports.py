@@ -865,7 +865,9 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
     nom = nom_eglise
     while d.textlength(nom, font=p_nom) > W - M - x_nom and len(nom) > 4:
         nom = nom.rstrip("…")[:-1].rstrip() + "…"
-    d.text((x_nom, M + 46), nom, font=p_nom, fill=P["titre"], anchor="lm")
+    # même teinte que le logo (blanc ou couleur de l'église, à demi fondu dans le fond)
+    teinte_nom = mix(P["haut"], blanc if P["logo"] == "blanc" else acc, 0.47)
+    d.text((x_nom, M + 46), nom, font=p_nom, fill=teinte_nom, anchor="lm")
 
     y = 300
     if sous_titre:
