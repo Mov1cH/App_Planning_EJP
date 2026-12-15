@@ -1572,6 +1572,109 @@ def export_predication(annee: int, mois: int, apercu: bool = False,
         "Cache-Control": "private, no-store"})
 
 
+# ---------------------------------------------------------------------------
+# Calendrier des événements
+# ---------------------------------------------------------------------------
+def _champs_evenement(titre: str, jour: str, jour_fin: str, heure: str, lieu: str, details: str):
+    """Valide le formulaire d'un événement. Renvoie (valeurs, None) ou (None, message d'erreur)."""
+    titre = (titre or "").strip()[:80]
+    if not titre:
+        return None, "Donnez un titre à l'événement."
+    try:
+        debut = date.fromisoformat((jour or "").strip())
+    except ValueError:
+        return None, "Choisissez la date de l'événement."
+    if not 2000 <= debut.year <= 2100:
+        return None, "Choisissez la date de l'événement."
+    fin = None
+    if (jour_fin or "").strip():
+        try:
+            fin = date.fromisoformat(jour_fin.strip())
+        except ValueError:
+            fin = None
+        if fin is not None and (fin < debut or (fin - debut).days > 92):
+            return None, "La date de fin doit suivre la date de début (3 mois au plus)."
+        if fin == debut:
+            fin = None
+    heure = (heure or "").strip()
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", heure):
+        heure = None
+    return dict(date=debut, date_fin=fin, heure=heure, titre=titre,
+                lieu=(lieu or "").strip()[:80] or None, details=(details or "").strip()[:300] or None), None
+
+
+@app.get("/evenements", response_class=HTMLResponse)
+def get_evenements(request: Request, annee: Optional[int] = None, mois: Optional[int] = None,
+                   modifier: Optional[int] = None,
+                   db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    annee, mois = _mois_valide(annee, mois)
+    cal = services.calendrier_mois(db, eglise.id, annee, mois)
+    precedent, suivant = services.mois_voisins(annee, mois)
+    edition = possede(db, models.Evenement, modifier, eglise.id)
+    return render(request, "evenements.html", current_eglise=eglise, cal=cal, annee=annee, mois=mois,
+                  precedent=precedent, suivant=suivant, edition=edition, aujourdhui=services.aujourdhui(),
+                  heure_fr=services.heure_fr)
+
+
+@app.post("/evenements")
+def post_evenement(request: Request, titre: str = Form(""), jour: str = Form(""), jour_fin: str = Form(""),
+                   heure: str = Form(""), lieu: str = Form(""), details: str = Form(""),
+                   db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    valeurs, erreur = _champs_evenement(titre, jour, jour_fin, heure, lieu, details)
+    if erreur:
+        flash(request, erreur, "attention")
+        return redirect("/evenements")
+    db.add(models.Evenement(eglise_id=eglise.id, **valeurs))
+    db.commit()
+    flash(request, f"« {valeurs['titre']} » ajouté au calendrier.")
+    return redirect(f"/evenements?annee={valeurs['date'].year}&mois={valeurs['date'].month}")
+
+
+@app.post("/evenements/{evenement_id}/modifier")
+def modifier_evenement(evenement_id: int, request: Request, titre: str = Form(""), jour: str = Form(""),
+                       jour_fin: str = Form(""), heure: str = Form(""), lieu: str = Form(""),
+                       details: str = Form(""),
+                       db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    evt = possede(db, models.Evenement, evenement_id, eglise.id)
+    if not evt:
+        return redirect("/evenements")
+    valeurs, erreur = _champs_evenement(titre, jour, jour_fin, heure, lieu, details)
+    if erreur:
+        flash(request, erreur, "attention")
+        return redirect(f"/evenements?annee={evt.date.year}&mois={evt.date.month}&modifier={evt.id}")
+    for k, v in valeurs.items():
+        setattr(evt, k, v)
+    db.commit()
+    flash(request, f"« {evt.titre} » modifié.")
+    return redirect(f"/evenements?annee={evt.date.year}&mois={evt.date.month}")
+
+
+@app.post("/evenements/{evenement_id}/supprimer")
+def supprimer_evenement(evenement_id: int, request: Request, db: Session = Depends(get_db),
+                        eglise: models.Eglise = Depends(get_current_eglise)):
+    evt = possede(db, models.Evenement, evenement_id, eglise.id)
+    if not evt:
+        return redirect("/evenements")
+    annee, mois, titre = evt.date.year, evt.date.month, evt.titre
+    db.delete(evt)
+    db.commit()
+    flash(request, f"« {titre} » supprimé du calendrier.")
+    return redirect(f"/evenements?annee={annee}&mois={mois}")
+
+
+@app.get("/evenements/export.jpg")
+def export_calendrier(annee: int, mois: int, apercu: bool = False,
+                      db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    from app import exports
+    annee, mois = _mois_valide(annee, mois)
+    cal = services.calendrier_mois(db, eglise.id, annee, mois)
+    image = exports.image_calendrier(eglise.nom_eglise, _couleur_eglise(eglise), organisation_de(eglise)["cle"], cal)
+    return Response(content=image, media_type="image/jpeg", headers={
+        "Content-Disposition": f'{"inline" if apercu else "attachment"}; '
+                               f'filename="{exports.nom_fichier_calendrier(annee, mois)}"',
+        "Cache-Control": "private, no-store"})
+
+
 @app.get("/planning/exporter/excel")
 def export_excel(annee: int, mois: int, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     annee, mois = _mois_valide(annee, mois)

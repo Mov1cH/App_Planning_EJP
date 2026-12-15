@@ -144,6 +144,20 @@ class CulteUnique(Base):
     sauvegarde = Column(Text, nullable=True)
 
 
+class Evenement(Base):
+    """Événement du calendrier de l'église (sortie, conférence, réunion…), sur un ou plusieurs jours."""
+    __tablename__ = "evenements"
+
+    id = Column(Integer, primary_key=True, index=True)
+    eglise_id = Column(Integer, ForeignKey("eglises.id"), index=True)
+    date = Column(Date, index=True)
+    date_fin = Column(Date, nullable=True)  # dernier jour pour un événement sur plusieurs jours
+    heure = Column(String, nullable=True)  # « 19:30 »
+    titre = Column(String)
+    lieu = Column(String, nullable=True)
+    details = Column(Text, nullable=True)
+
+
 class CulteHistorique(Base):
     """Version d'un culte mise de côté avant chaque écrasement (côté site ou côté Sheet) : rien ne se perd."""
     __tablename__ = "cultes_historique"

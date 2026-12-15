@@ -8,7 +8,7 @@ import json
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import inspect, text
+from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session, joinedload
 
 from . import config, models
@@ -664,3 +664,61 @@ def affectations_du_jour(db: Session, eglise_id: int, jour: date) -> Dict[int, s
         if p.membre:
             out[p.role_id].append(p.membre.prenom or p.membre.nom)
     return {rid: " et ".join(sorted(noms)) for rid, noms in out.items()}
+
+
+# ---------------------------------------------------------------------------
+# Calendrier des événements
+# ---------------------------------------------------------------------------
+@dataclass
+class ItemCalendrier:
+    debut: date
+    fin: date
+    titre: str
+    heure: Optional[str] = None
+    lieu: Optional[str] = None
+    details: Optional[str] = None
+    id: Optional[int] = None  # None : culte unique (géré depuis le planning)
+
+    @property
+    def unique(self) -> bool:
+        return self.id is None
+
+    def couvre(self, jour: date) -> bool:
+        return self.debut <= jour <= self.fin
+
+
+@dataclass
+class CalendrierMois:
+    annee: int
+    mois: int
+    semaines: List[List[date]]  # semaines du lundi au dimanche, jours hors du mois compris
+    items: List[ItemCalendrier]
+
+    def du_jour(self, jour: date) -> List[ItemCalendrier]:
+        return [i for i in self.items if i.couvre(jour)]
+
+
+def heure_fr(heure: Optional[str]) -> str:
+    """« 19:30 » -> « 19h30 », « 10:00 » -> « 10h »."""
+    if not heure:
+        return ""
+    h, _, m = heure.partition(":")
+    return f"{int(h)}h{m if m and m != '00' else ''}"
+
+
+def calendrier_mois(db: Session, eglise_id: int, annee: int, mois: int) -> CalendrierMois:
+    premier = date(annee, mois, 1)
+    dernier = date(annee, mois, calendar.monthrange(annee, mois)[1])
+    evts = (db.query(models.Evenement)
+            .filter(models.Evenement.eglise_id == eglise_id, models.Evenement.date <= dernier,
+                    func.coalesce(models.Evenement.date_fin, models.Evenement.date) >= premier)
+            .all())
+    items = [ItemCalendrier(e.date, max(e.date, e.date_fin or e.date), e.titre, e.heure, e.lieu, e.details, e.id)
+             for e in evts]
+    for cu in (db.query(models.CulteUnique)
+               .filter(models.CulteUnique.eglise_id == eglise_id, models.CulteUnique.date >= premier,
+                       models.CulteUnique.date <= dernier)):
+        items.append(ItemCalendrier(cu.date, cu.date, cu.libelle or "Culte unique ICC x EJP"))
+    items.sort(key=lambda i: (i.debut, i.heure or "99", i.titre.lower()))
+    semaines = calendar.Calendar(0).monthdatescalendar(annee, mois)
+    return CalendrierMois(annee, mois, semaines, items)

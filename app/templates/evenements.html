@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Événements · {{ MOIS_FR[mois] }} {{ annee }}{% endblock %}
+{% block content %}
+{% set q = 'annee=' ~ annee ~ '&mois=' ~ mois %}
+{% set url_img = '/evenements/export.jpg?' ~ q %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Événements <span class="year year-acc">{{ MOIS_FR[mois]|lower }} {{ annee }}</span></h1>
+    <p class="page-sub">Le calendrier de l'église. Le mois s'exporte en image JPG, prête à envoyer.</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-icon" href="/evenements?annee={{ precedent[0] }}&mois={{ precedent[1] }}" aria-label="Mois précédent">{{ icon('chevron-left') }}</a>
+    <a class="btn btn-icon" href="/evenements?annee={{ suivant[0] }}&mois={{ suivant[1] }}" aria-label="Mois suivant">{{ icon('chevron-right') }}</a>
+    <a class="btn" href="{{ url_img }}&apercu=1" target="_blank" rel="noopener" data-apercu>{{ icon('eye') }} Aperçu</a>
+    <a class="btn btn-acc" href="{{ url_img }}">{{ icon('download') }} JPG</a>
+  </div>
+</div>
+
+<div class="layout-side">
+  <section aria-labelledby="cal-titre">
+    <h2 id="cal-titre" class="sr-only">Calendrier de {{ MOIS_FR[mois]|lower }} {{ annee }}</h2>
+    <div class="cal" role="table" aria-label="Calendrier du mois">
+      <div class="cal-row cal-head" role="row">
+        {% for j in ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] %}<span role="columnheader">{{ j }}</span>{% endfor %}
+      </div>
+      {% for semaine in cal.semaines %}
+      <div class="cal-row" role="row">
+        {% for jour in semaine %}
+        {% set items = cal.du_jour(jour) if jour.month == mois else [] %}
+        <div class="cal-day{% if jour.month != mois %} out{% endif %}{% if jour == aujourdhui %} today{% endif %}{% if items %} has{% endif %}" role="cell">
+          {% if jour.month == mois %}
+          <span class="cal-num">{{ jour.day }}</span>
+          {% for it in items %}
+          {% if it.unique %}<span class="cal-chip unique" title="{{ it.titre }}">{{ it.titre }}</span>
+          {% else %}<a class="cal-chip" href="/evenements?{{ q }}&modifier={{ it.id }}" title="{{ it.titre }}">{% if it.heure and it.debut == jour %}{{ heure_fr(it.heure) }} {% endif %}{{ it.titre }}</a>{% endif %}
+          {% endfor %}
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="group-label" style="margin-top:36px">Ce mois-ci</div>
+    {% if cal.items %}
+    <ul class="rows">
+      {% for it in cal.items %}
+      <li>
+        <span class="cal-date{% if it.unique %} unique{% endif %}" aria-hidden="true"><b>{{ it.debut.day }}</b>{{ MOIS_COURTS[it.debut.month] }}</span>
+        <span class="grow">
+          <span class="title">{{ it.titre }}</span>
+          <span class="meta">
+            {%- if it.fin > it.debut %}Du {{ it.debut|date_fr('jour') }} au {{ it.fin|date_fr('jour') }}{% else %}{{ it.debut|date_fr }}{% endif %}
+            {%- if it.heure %} · {{ heure_fr(it.heure) }}{% endif %}
+            {%- if it.lieu %} · {{ it.lieu }}{% endif %}
+            {%- if it.unique %} · géré depuis le <a class="link" href="/generateur?{{ q }}">planning</a>{% endif %}
+          </span>
+          {% if it.details %}<span class="meta">{{ it.details }}</span>{% endif %}
+        </span>
+        {% if not it.unique %}
+        <span class="ops">
+          <a class="icon-btn" href="/evenements?{{ q }}&modifier={{ it.id }}" aria-label="Modifier {{ it.titre }}">{{ icon('pencil') }}</a>
+          <form action="/evenements/{{ it.id }}/supprimer" method="post" data-confirm="« {{ it.titre }} » sera retiré du calendrier." data-confirm-title="Supprimer cet événement ?">
+            <button class="icon-btn danger" type="submit" aria-label="Supprimer {{ it.titre }}">{{ icon('trash') }}</button>
+          </form>
+        </span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty"><h3>Aucun événement en {{ MOIS_FR[mois]|lower }}</h3><p>Ajoutez une sortie, une conférence, une réunion… Elle apparaîtra dans le calendrier et dans l'image du mois.</p></div>
+    {% endif %}
+  </section>
+
+  <aside class="panel" aria-labelledby="form-titre" id="formulaire">
+    {% set e = edition %}
+    <h2 id="form-titre">{{ 'Modifier l\'événement' if e else 'Ajouter un événement' }}</h2>
+    <form action="{{ '/evenements/' ~ e.id ~ '/modifier' if e else '/evenements' }}" method="post">
+      <div class="field">
+        <label class="label" for="titre">Titre</label>
+        <input class="input" id="titre" name="titre" maxlength="80" required value="{{ e.titre if e else '' }}" placeholder="Ex. Soirée de louange">
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label class="label" for="jour">Date</label>
+          <input class="input" type="date" id="jour" name="jour" required value="{{ e.date.isoformat() if e else (aujourdhui.isoformat() if aujourdhui.year == annee and aujourdhui.month == mois else '%04d-%02d-01'|format(annee, mois)) }}">
+        </div>
+        <div class="field">
+          <label class="label" for="heure">Heure <span class="hint">(facultatif)</span></label>
+          <input class="input" type="time" id="heure" name="heure" value="{{ e.heure or '' if e else '' }}">
+        </div>
+      </div>
+      <div class="field">
+        <label class="label" for="jour_fin">Jusqu'au <span class="hint">(si plusieurs jours)</span></label>
+        <input class="input" type="date" id="jour_fin" name="jour_fin" value="{{ e.date_fin.isoformat() if e and e.date_fin else '' }}">
+      </div>
+      <div class="field">
+        <label class="label" for="lieu">Lieu <span class="hint">(facultatif)</span></label>
+        <input class="input" id="lieu" name="lieu" maxlength="80" value="{{ e.lieu or '' if e else '' }}">
+      </div>
+      <div class="field">
+        <label class="label" for="details">Détails <span class="hint">(facultatif, pas dans l'image)</span></label>
+        <textarea class="input textarea" id="details" name="details" rows="3" maxlength="300">{{ e.details or '' if e else '' }}</textarea>
+      </div>
+      <button class="btn btn-dark btn-block" type="submit" data-loading>{{ 'Enregistrer' if e else 'Ajouter' }}</button>
+      {% if e %}<a class="btn btn-quiet btn-block" style="margin-top:10px" href="/evenements?{{ q }}">Annuler</a>{% endif %}
+    </form>
+  </aside>
+</div>
+{% endblock %}

@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-head"><h1 class="page-title">Plus</h1></div>
 {% for groupe, liens in [
+  ("Calendrier", [("/evenements", "calendar-star", "Événements", "Le calendrier de l'église, exportable en JPG")]),
   ("Équipe", [("/membres", "users", "Membres", "Les personnes du planning et leurs rôles"),
               ("/roles", "roles", "Rôles", "Les postes à pourvoir chaque dimanche")]),
   ("Stats", [("/stars", "star", "STAR", "Les serviteurs suivis dans les stats"),

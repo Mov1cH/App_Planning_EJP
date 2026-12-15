@@ -916,3 +916,154 @@ def image_predication(nom_eglise: str, couleur: dict, organisation: str, annee: 
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=92, optimize=True)
     return buf.getvalue()
+
+
+def nom_fichier_calendrier(annee: int, mois: int) -> str:
+    return f"evenements_{mois:02d}_{annee}.jpg"
+
+
+def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> bytes:
+    """Calendrier mensuel des événements en image JPG (1080 de large, hauteur selon le nombre d'événements).
+
+    Même design que l'image de prédication « bandeau » : en-tête à la couleur de l'église, grille du mois
+    sur fond blanc (jours d'événement en pastille), puis la liste détaillée des événements."""
+    from PIL import Image, ImageDraw, ImageFont
+    from app.services import heure_fr
+
+    W, M = 1080, 84
+    fonte = lambda nom, t: ImageFont.truetype(str(ASSETS_FONTS / f"{nom}.ttf"), t)  # noqa: E731
+    rgb = lambda h: tuple(int(h.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))  # noqa: E731
+    mix = lambda a, b, t: tuple(int(x * (1 - t) + y * t) for x, y in zip(a, b))  # noqa: E731
+    acc, clair, blanc, noir = rgb(couleur["acc"]), rgb(couleur["light"]), (255, 255, 255), (17, 18, 17)
+    gris, filet = (107, 109, 115), (226, 227, 223)
+    doux = mix(acc, blanc, 0.86)
+
+    mesure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+
+    def coupe(texte, police, largeur, max_lignes=2):
+        mots, res, cour = texte.split(), [], ""
+        for mot in mots:
+            essai = (cour + " " + mot).strip()
+            if mesure.textlength(essai, font=police) <= largeur or not cour:
+                cour = essai
+            else:
+                res.append(cour); cour = mot
+        if cour:
+            res.append(cour)
+        if len(res) > max_lignes:
+            res = res[:max_lignes]
+            res[-1] = res[-1] + "…"
+        out = []
+        for l in res:
+            while mesure.textlength(l, font=police) > largeur and len(l) > 2:
+                l = l.rstrip("…")[:-1].rstrip() + "…"
+            out.append(l)
+        return out
+
+    def quand(it):
+        c = MOIS_FR[it.debut.month].lower()
+        if it.fin > it.debut:
+            if it.fin.month == it.debut.month:
+                txt = f"Du {it.debut.day} au {it.fin.day} {c}"
+            else:
+                txt = f"Du {it.debut.day} {c} au {it.fin.day} {MOIS_FR[it.fin.month].lower()}"
+        else:
+            txt = f"{JOURS_FR[it.debut.weekday()].capitalize()} {it.debut.day} {c}"
+        return txt + (f" · {heure_fr(it.heure)}" if it.heure else "")
+
+    # Mise en page verticale
+    bande = 430
+    cell_w = (W - 2 * M) / 7
+    cell_h = 100
+    grille_y = bande + 64
+    entete_h = 52
+    fin_grille = grille_y + entete_h + len(cal.semaines) * cell_h
+    items = cal.items
+    p_titre, p_quand, p_lieu = fonte("Inter-Bold", 38), fonte("Inter-SemiBold", 28), fonte("Inter-Regular", 28)
+    lignes_items = []
+    for it in items:
+        titre = coupe(it.titre, p_titre, W - 2 * M - 40)
+        lieu = coupe(it.lieu, p_lieu, W - 2 * M - 40, 1) if it.lieu else []
+        h = 26 + 38 + len(titre) * 48 + len(lieu) * 38 + 22
+        lignes_items.append((it, titre, lieu, h))
+    liste_y = fin_grille + 70
+    H = max(1350, liste_y + 70 + (sum(h for *_, h in lignes_items) if items else 80) + 90)
+
+    im = Image.new("RGB", (W, H), blanc)
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, W, bande), fill=acc)
+
+    def logo(fichier, hauteur, couleur_, alpha):
+        img = Image.open(ASSETS / fichier).convert("RGBA")
+        img = img.resize((int(img.width * hauteur / img.height), hauteur), Image.LANCZOS)
+        a_ = img.getchannel("A").point(lambda v: min(255, int(v * alpha)))
+        teinte = Image.new("RGBA", img.size, couleur_ + (0,))
+        teinte.putalpha(a_)
+        return teinte
+
+    x_nom = M
+    try:
+        g = logo("mark-white.png", 900, acc, 0.12)
+        im.paste(g, (W - g.width + 160, H - 900 + 120), g)
+        m = logo("icc-logo.png" if organisation == "icc" else "mark-white.png", 92, blanc, 3)
+        im.paste(m, (M, M), m)
+        x_nom = M + m.width + 28
+    except Exception:  # noqa: BLE001
+        pass
+    p_nom = fonte("Inter-Bold", 38)
+    nom = nom_eglise or ""
+    while d.textlength(nom, font=p_nom) > W - M - x_nom and len(nom) > 4:
+        nom = nom.rstrip("…")[:-1].rstrip() + "…"
+    d.text((x_nom, M + 46), nom, font=p_nom, fill=mix(acc, blanc, 0.47), anchor="lm")
+
+    d.text((M - 4, 236), "Événements", font=fonte("InterDisplay-ExtraBold", 112), fill=blanc)
+    d.text((M, 366), f"{MOIS_FR[cal.mois]} {cal.annee}", font=fonte("Inter-SemiBold", 40), fill=clair)
+
+    # Grille du mois
+    p_sem, p_num = fonte("Inter-SemiBold", 26), fonte("Inter-Bold", 36)
+    for k, lettre in enumerate(["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]):
+        cx = M + cell_w * (k + 0.5)
+        d.text((cx, grille_y + 18), lettre, font=p_sem, fill=acc if k == 6 else gris, anchor="mm")
+    d.line((M, grille_y + entete_h - 8, W - M, grille_y + entete_h - 8), fill=filet, width=2)
+    for s, semaine in enumerate(cal.semaines):
+        cy = grille_y + entete_h + cell_h * s + cell_h / 2
+        for k, jour in enumerate(semaine):
+            if jour.month != cal.mois:
+                continue
+            cx = M + cell_w * (k + 0.5)
+            du_jour = cal.du_jour(jour)
+            if du_jour:
+                r = 38
+                evt = any(not i.unique for i in du_jour)
+                if evt:
+                    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=acc)
+                    coul = blanc
+                else:  # culte unique seul : pastille claire
+                    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=doux)
+                    coul = acc
+            else:
+                coul = noir
+            d.text((cx, cy), str(jour.day), font=p_num, fill=coul, anchor="mm")
+    d.line((M, fin_grille + 10, W - M, fin_grille + 10), fill=filet, width=2)
+
+    # Liste des événements
+    y = liste_y
+    if not items:
+        d.text((M, y + 20), "Aucun événement ce mois-ci.", font=fonte("Inter-Regular", 38), fill=gris)
+    for it, titre, lieu, h in lignes_items:
+        d.rounded_rectangle((M, y + 30, M + 8, y + h - 26), radius=4, fill=doux if it.unique else acc)
+        x = M + 40
+        ty = y + 26
+        d.text((x, ty), quand(it), font=p_quand, fill=acc)
+        ty += 40
+        for l in titre:
+            d.text((x, ty), l, font=p_titre, fill=noir)
+            ty += 48
+        for l in lieu:
+            d.text((x, ty), l, font=p_lieu, fill=gris)
+            ty += 38
+        y += h
+
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=92, optimize=True)
+    return buf.getvalue()

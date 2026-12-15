@@ -7,11 +7,13 @@
   ('/', True, 'home', 'Accueil', 1, []),
   ('/indisponibilites', False, 'calendar-x', 'Indispos', 2, []),
   ('/generateur', False, 'calendar', 'Planning', 2, ['/planning']),
+  ('/evenements', False, 'calendar-star', 'Événements', 2, []),
   ('/deroule', False, 'clock', 'Déroulé', 2, []),
   ('/stats', False, 'chart', 'Stats', 3, ['/stars']),
   ('/membres', False, 'users', 'Équipe', 4, ['/roles']),
 ] -%}
-{%- set tabs = nav[:5] + [('/plus', False, 'more', 'Plus', 0, ['/membres', '/roles', '/profil'])] -%}
+{#- Barre du bas (téléphone) : 5 onglets, les événements sont dans « Plus ». -#}
+{%- set tabs = nav[:3] + nav[4:6] + [('/plus', False, 'more', 'Plus', 0, ['/membres', '/roles', '/profil', '/evenements'])] -%}
 {%- set o = org(request) or ORGANISATIONS["ejp"] -%}
 <!DOCTYPE html>
 <html lang="fr" style="{{ accent(request) }}">
