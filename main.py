@@ -1575,7 +1575,8 @@ def export_predication(annee: int, mois: int, apercu: bool = False,
 # ---------------------------------------------------------------------------
 # Calendrier des événements
 # ---------------------------------------------------------------------------
-def _champs_evenement(titre: str, jour: str, jour_fin: str, heure: str, lieu: str, details: str):
+def _champs_evenement(titre: str, jour: str, jour_fin: str, heure: str, lieu: str, details: str,
+                      repetition: str = "", repete_jusqu: str = ""):
     """Valide le formulaire d'un événement. Renvoie (valeurs, None) ou (None, message d'erreur)."""
     titre = (titre or "").strip()[:80]
     if not titre:
@@ -1599,7 +1600,17 @@ def _champs_evenement(titre: str, jour: str, jour_fin: str, heure: str, lieu: st
     heure = (heure or "").strip()
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", heure):
         heure = None
-    return dict(date=debut, date_fin=fin, heure=heure, titre=titre,
+    repetition = repetition if repetition in services.REPETITIONS else None
+    jusqu = None
+    if repetition:
+        fin = None  # un événement répété tient sur un seul jour
+        try:
+            jusqu = date.fromisoformat((repete_jusqu or "").strip())
+        except ValueError:
+            jusqu = None
+        if jusqu is not None and jusqu < debut:
+            return None, "La fin de la répétition doit suivre la première date."
+    return dict(date=debut, date_fin=fin, heure=heure, titre=titre, repetition=repetition, repete_jusqu=jusqu,
                 lieu=(lieu or "").strip()[:80] or None, details=(details or "").strip()[:300] or None), None
 
 
@@ -1619,8 +1630,9 @@ def get_evenements(request: Request, annee: Optional[int] = None, mois: Optional
 @app.post("/evenements")
 def post_evenement(request: Request, titre: str = Form(""), jour: str = Form(""), jour_fin: str = Form(""),
                    heure: str = Form(""), lieu: str = Form(""), details: str = Form(""),
+                   repetition: str = Form(""), repete_jusqu: str = Form(""),
                    db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
-    valeurs, erreur = _champs_evenement(titre, jour, jour_fin, heure, lieu, details)
+    valeurs, erreur = _champs_evenement(titre, jour, jour_fin, heure, lieu, details, repetition, repete_jusqu)
     if erreur:
         flash(request, erreur, "attention")
         return redirect("/evenements")
@@ -1634,11 +1646,12 @@ def post_evenement(request: Request, titre: str = Form(""), jour: str = Form("")
 def modifier_evenement(evenement_id: int, request: Request, titre: str = Form(""), jour: str = Form(""),
                        jour_fin: str = Form(""), heure: str = Form(""), lieu: str = Form(""),
                        details: str = Form(""),
-                       db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+                       repetition: str = Form(""), repete_jusqu: str = Form(""),
+                   db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
     evt = possede(db, models.Evenement, evenement_id, eglise.id)
     if not evt:
         return redirect("/evenements")
-    valeurs, erreur = _champs_evenement(titre, jour, jour_fin, heure, lieu, details)
+    valeurs, erreur = _champs_evenement(titre, jour, jour_fin, heure, lieu, details, repetition, repete_jusqu)
     if erreur:
         flash(request, erreur, "attention")
         return redirect(f"/evenements?annee={evt.date.year}&mois={evt.date.month}&modifier={evt.id}")

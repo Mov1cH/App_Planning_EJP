@@ -59,3 +59,31 @@ def test_image_calendrier_beaucoup_d_evenements():
     jpg = exports.image_calendrier("Église test", {"acc": "#1F4D3A", "light": "#BFD6C9"}, "ejp", cal)
     w, h = Image.open(io.BytesIO(jpg)).size
     assert w == 1080 and h > 1350
+
+
+def test_evenements_repetes(tmp_path):
+    c, S, eid = _site(tmp_path)
+    try:
+        _connexion(c)
+        c.post("/evenements", headers=ORIGINE, data={"titre": "Prière", "jour": "2026-12-28", "heure": "19:00",
+                                                    "repetition": "mois_dernier"})
+        c.post("/evenements", headers=ORIGINE, data={"titre": "Répétition", "jour": "2026-12-08",
+                                                    "repetition": "mois_rang", "repete_jusqu": "2027-02-28"})
+        c.post("/evenements", headers=ORIGINE, data={"titre": "Jeunes", "jour": "2026-12-04", "repetition": "semaine"})
+        db = S()
+
+        def dates(a, m, titre):
+            return [i.debut.day for i in services.calendrier_mois(db, eid, a, m).items if i.titre == titre]
+        assert dates(2026, 11, "Prière") == []
+        assert dates(2026, 12, "Prière") == [28]
+        assert dates(2027, 3, "Prière") == [29]
+        assert dates(2027, 1, "Répétition") == [12] and dates(2027, 3, "Répétition") == []
+        assert dates(2026, 12, "Jeunes") == [4, 11, 18, 25] and dates(2027, 1, "Jeunes") == [1, 8, 15, 22, 29]
+        it = [i for i in services.calendrier_mois(db, eid, 2027, 1).items if i.titre == "Prière"][0]
+        assert it.repetition == "Le dernier lundi de chaque mois"
+        assert services.libelle_repetition("mois_rang", date(2026, 12, 8)) == "Le 2e mardi de chaque mois"
+        page = c.get("/evenements?annee=2027&mois=1").text
+        assert "Le dernier lundi de chaque mois" in page
+        assert c.get("/evenements/export.jpg?annee=2027&mois=1").status_code == 200
+    finally:
+        main.app.dependency_overrides.clear()

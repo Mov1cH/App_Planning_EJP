@@ -447,6 +447,7 @@ _COLONNES_AJOUTEES = {
     "membres": {"prenom": "VARCHAR", "archive": "BOOLEAN DEFAULT FALSE"},
     "cultes": {"ados": "INTEGER", "enfants": "INTEGER", "nouveaux": "INTEGER", "nouveaux_noms": "TEXT"},
     "sheet_sync": {"effectifs": "TEXT"},
+    "evenements": {"repetition": "VARCHAR", "repete_jusqu": "DATE"},
 }
 
 
@@ -678,6 +679,7 @@ class ItemCalendrier:
     lieu: Optional[str] = None
     details: Optional[str] = None
     id: Optional[int] = None  # None : culte unique (géré depuis le planning)
+    repetition: str = ""  # libellé, ex. « Tous les derniers lundis du mois »
 
     @property
     def unique(self) -> bool:
@@ -706,15 +708,61 @@ def heure_fr(heure: Optional[str]) -> str:
     return f"{int(h)}h{m if m and m != '00' else ''}"
 
 
+REPETITIONS = ("semaine", "mois_rang", "mois_dernier")
+_RANGS = ["1er", "2e", "3e", "4e", "5e"]
+
+
+def libelle_repetition(repetition: Optional[str], debut: date) -> str:
+    jour = JOURS_FR[debut.weekday()].lower()
+    if repetition == "semaine":
+        return f"Tous les {jour}s"
+    if repetition == "mois_rang":
+        return f"Le {_RANGS[(debut.day - 1) // 7]} {jour} de chaque mois"
+    if repetition == "mois_dernier":
+        return f"Le dernier {jour} de chaque mois"
+    return ""
+
+
+def occurrences(repetition: str, debut: date, premier: date, dernier: date,
+                jusqu: Optional[date] = None) -> List[date]:
+    """Dates d'un événement répété comprises entre ``premier`` et ``dernier`` (jamais avant ``debut``)."""
+    fin = min(dernier, jusqu) if jusqu else dernier
+    out: List[date] = []
+    if repetition == "semaine":
+        j = max(premier, debut)
+        j += timedelta(days=(debut.weekday() - j.weekday()) % 7)
+        while j <= fin:
+            out.append(j); j += timedelta(days=7)
+        return out
+    rang = (debut.day - 1) // 7
+    a, m = premier.year, premier.month
+    while date(a, m, 1) <= fin:
+        jours = [d for d in calendar.Calendar(0).itermonthdates(a, m) if d.month == m and d.weekday() == debut.weekday()]
+        j = jours[-1] if repetition == "mois_dernier" else (jours[rang] if rang < len(jours) else None)
+        if j and debut <= j and premier <= j <= fin:
+            out.append(j)
+        a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+    return out
+
+
 def calendrier_mois(db: Session, eglise_id: int, annee: int, mois: int) -> CalendrierMois:
     premier = date(annee, mois, 1)
     dernier = date(annee, mois, calendar.monthrange(annee, mois)[1])
-    evts = (db.query(models.Evenement)
-            .filter(models.Evenement.eglise_id == eglise_id, models.Evenement.date <= dernier,
-                    func.coalesce(models.Evenement.date_fin, models.Evenement.date) >= premier)
+    E = models.Evenement
+    evts = (db.query(E)
+            .filter(E.eglise_id == eglise_id, E.date <= dernier,
+                    ((E.repetition.is_(None)) & (func.coalesce(E.date_fin, E.date) >= premier))
+                    | ((E.repetition.isnot(None)) & ((E.repete_jusqu.is_(None)) | (E.repete_jusqu >= premier))))
             .all())
-    items = [ItemCalendrier(e.date, max(e.date, e.date_fin or e.date), e.titre, e.heure, e.lieu, e.details, e.id)
-             for e in evts]
+    items = []
+    for e in evts:
+        if e.repetition in REPETITIONS:
+            lib = libelle_repetition(e.repetition, e.date)
+            for j in occurrences(e.repetition, e.date, premier, dernier, e.repete_jusqu):
+                items.append(ItemCalendrier(j, j, e.titre, e.heure, e.lieu, e.details, e.id, lib))
+        else:
+            items.append(ItemCalendrier(e.date, max(e.date, e.date_fin or e.date), e.titre, e.heure, e.lieu,
+                                        e.details, e.id))
     for cu in (db.query(models.CulteUnique)
                .filter(models.CulteUnique.eglise_id == eglise_id, models.CulteUnique.date >= premier,
                        models.CulteUnique.date <= dernier)):

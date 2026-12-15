@@ -156,6 +156,8 @@ class Evenement(Base):
     titre = Column(String)
     lieu = Column(String, nullable=True)
     details = Column(Text, nullable=True)
+    repetition = Column(String, nullable=True)  # None | "semaine" | "mois_rang" (ex. 2e mardi) | "mois_dernier"
+    repete_jusqu = Column(Date, nullable=True)  # dernière date possible de la répétition (facultatif)
 
 
 class CulteHistorique(Base):

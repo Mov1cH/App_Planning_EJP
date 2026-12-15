@@ -53,6 +53,7 @@
             {%- if it.fin > it.debut %}Du {{ it.debut|date_fr('jour') }} au {{ it.fin|date_fr('jour') }}{% else %}{{ it.debut|date_fr }}{% endif %}
             {%- if it.heure %} · {{ heure_fr(it.heure) }}{% endif %}
             {%- if it.lieu %} · {{ it.lieu }}{% endif %}
+            {%- if it.repetition %} · <span class="tag tag-acc">{{ it.repetition }}</span>{% endif %}
             {%- if it.unique %} · géré depuis le <a class="link" href="/generateur?{{ q }}">planning</a>{% endif %}
           </span>
           {% if it.details %}<span class="meta">{{ it.details }}</span>{% endif %}
@@ -60,7 +61,7 @@
         {% if not it.unique %}
         <span class="ops">
           <a class="icon-btn" href="/evenements?{{ q }}&modifier={{ it.id }}" aria-label="Modifier {{ it.titre }}">{{ icon('pencil') }}</a>
-          <form action="/evenements/{{ it.id }}/supprimer" method="post" data-confirm="« {{ it.titre }} » sera retiré du calendrier." data-confirm-title="Supprimer cet événement ?">
+          <form action="/evenements/{{ it.id }}/supprimer" method="post" data-confirm="« {{ it.titre }} » sera retiré du calendrier{{ ', toutes ses dates comprises' if it.repetition }}." data-confirm-title="Supprimer cet événement ?">
             <button class="icon-btn danger" type="submit" aria-label="Supprimer {{ it.titre }}">{{ icon('trash') }}</button>
           </form>
         </span>
@@ -91,7 +92,22 @@
           <input class="input" type="time" id="heure" name="heure" value="{{ e.heure or '' if e else '' }}">
         </div>
       </div>
+      {% set rep = e.repetition if e else '' %}
       <div class="field">
+        <label class="label" for="repetition">Répéter</label>
+        <select class="select" id="repetition" name="repetition" data-repetition>
+          <option value="">Non, une seule fois</option>
+          <option value="semaine"{{ ' selected' if rep == 'semaine' }} data-modele="Tous les {jour}s">Chaque semaine</option>
+          <option value="mois_rang"{{ ' selected' if rep == 'mois_rang' }} data-modele="Le {rang} {jour} de chaque mois">Chaque mois, même rang</option>
+          <option value="mois_dernier"{{ ' selected' if rep == 'mois_dernier' }} data-modele="Le dernier {jour} de chaque mois">Le dernier jour de ce type du mois</option>
+        </select>
+        <span class="hint">La date ci-dessus est la première fois. Ex. lundi 28 décembre puis « Le dernier lundi de chaque mois ».</span>
+      </div>
+      <div class="field" data-si-repete{{ ' hidden' if not rep }}>
+        <label class="label" for="repete_jusqu">Répéter jusqu'au <span class="hint">(facultatif)</span></label>
+        <input class="input" type="date" id="repete_jusqu" name="repete_jusqu" value="{{ e.repete_jusqu.isoformat() if e and e.repete_jusqu else '' }}">
+      </div>
+      <div class="field" data-si-unique{{ ' hidden' if rep }}>
         <label class="label" for="jour_fin">Jusqu'au <span class="hint">(si plusieurs jours)</span></label>
         <input class="input" type="date" id="jour_fin" name="jour_fin" value="{{ e.date_fin.isoformat() if e and e.date_fin else '' }}">
       </div>
@@ -108,4 +124,25 @@
     </form>
   </aside>
 </div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+(function () {
+  var sel = document.querySelector("[data-repetition]"), jour = document.getElementById("jour");
+  if (!sel || !jour) return;
+  var JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+  var RANGS = ["1er", "2e", "3e", "4e", "5e"];
+  function maj() {
+    var d = jour.value ? new Date(jour.value + "T12:00:00") : null;
+    Array.prototype.forEach.call(sel.options, function (o) {
+      var m = o.getAttribute("data-modele");
+      if (m && d && !isNaN(d)) o.textContent = m.replace("{jour}", JOURS[(d.getDay() + 6) % 7]).replace("{rang}", RANGS[Math.floor((d.getDate() - 1) / 7)]);
+    });
+    var r = !!sel.value;
+    document.querySelector("[data-si-repete]").hidden = !r;
+    document.querySelector("[data-si-unique]").hidden = r;
+  }
+  sel.addEventListener("change", maj); jour.addEventListener("change", maj); maj();
+})();
+</script>
 {% endblock %}
