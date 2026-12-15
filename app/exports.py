@@ -1005,14 +1005,20 @@ def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> 
         x_nom = M + m.width + 28
     except Exception:  # noqa: BLE001
         pass
+    # Mois et année en grand, en haut à droite
+    p_mois = fonte("InterDisplay-ExtraBold", 72)
+    mois_txt, annee_txt = MOIS_FR[cal.mois], str(cal.annee)
+    larg_mois = max(d.textlength(mois_txt, font=p_mois), d.textlength(annee_txt, font=p_mois))
+    d.text((W - M, M - 8), mois_txt, font=p_mois, fill=blanc, anchor="ra")
+    d.text((W - M, M + 70), annee_txt, font=p_mois, fill=blanc, anchor="ra")
+
     p_nom = fonte("Inter-Bold", 38)
     nom = nom_eglise or ""
-    while d.textlength(nom, font=p_nom) > W - M - x_nom and len(nom) > 4:
+    while d.textlength(nom, font=p_nom) > W - M - x_nom - larg_mois - 40 and len(nom) > 4:
         nom = nom.rstrip("…")[:-1].rstrip() + "…"
     d.text((x_nom, M + 46), nom, font=p_nom, fill=mix(acc, blanc, 0.47), anchor="lm")
 
-    d.text((M - 4, 236), "Événements", font=fonte("InterDisplay-ExtraBold", 112), fill=blanc)
-    d.text((M, 366), f"{MOIS_FR[cal.mois]} {cal.annee}", font=fonte("Inter-SemiBold", 40), fill=blanc)
+    d.text((M - 4, 272), "Événements", font=fonte("InterDisplay-ExtraBold", 112), fill=blanc)
 
     # Liste des événements
     y = liste_y
