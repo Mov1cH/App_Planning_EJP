@@ -12,6 +12,7 @@
     <a class="btn btn-icon" href="/evenements?annee={{ precedent[0] }}&mois={{ precedent[1] }}" aria-label="Mois précédent">{{ icon('chevron-left') }}</a>
     <a class="btn btn-icon" href="/evenements?annee={{ suivant[0] }}&mois={{ suivant[1] }}" aria-label="Mois suivant">{{ icon('chevron-right') }}</a>
     <a class="btn" href="{{ url_img }}&apercu=1" target="_blank" rel="noopener" data-apercu>{{ icon('eye') }} Aperçu</a>
+    <button class="btn" type="button" data-copier-image="{{ url_img }}&apercu=1">{{ icon('file') }} <span data-libelle>Copier l'image</span></button>
     <a class="btn btn-acc" href="{{ url_img }}">{{ icon('download') }} JPG</a>
   </div>
 </div>

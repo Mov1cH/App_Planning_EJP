@@ -30,7 +30,8 @@
   <a href="{{ url }}&apercu=1" target="_blank" rel="noopener" data-apercu aria-label="Voir l'image en grand">
     <img src="{{ url }}&apercu=1" alt="Planning de prédication de {{ MOIS_FR[mois]|lower }} {{ annee }}" width="1080" height="1350">
   </a>
-  <figcaption><a class="btn btn-acc" href="{{ url }}">{{ icon('download') }} Télécharger en JPG</a></figcaption>
+  <figcaption class="actions"><a class="btn btn-acc" href="{{ url }}">{{ icon('download') }} Télécharger en JPG</a>
+    <button class="btn" type="button" data-copier-image="{{ url }}&apercu=1">{{ icon('file') }} <span data-libelle>Copier l'image</span></button></figcaption>
 </figure>
 {% endif %}
 {% endblock %}

@@ -271,3 +271,37 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();
+
+// Copier une image (JPG du serveur) dans le presse-papier : converti en PNG, seul format accepté partout
+(function () {
+  function enPng(url) {
+    return fetch(url, { credentials: "same-origin" }).then(function (r) {
+      if (!r.ok) throw new Error("http");
+      return r.blob();
+    }).then(function (blob) {
+      return new Promise(function (ok, ko) {
+        var img = new Image(), src = URL.createObjectURL(blob);
+        img.onload = function () {
+          var c = document.createElement("canvas");
+          c.width = img.naturalWidth; c.height = img.naturalHeight;
+          c.getContext("2d").drawImage(img, 0, 0);
+          URL.revokeObjectURL(src);
+          c.toBlob(function (b) { b ? ok(b) : ko(new Error("png")); }, "image/png");
+        };
+        img.onerror = ko;
+        img.src = src;
+      });
+    });
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-copier-image]");
+    if (!b) return;
+    var libelle = b.querySelector("[data-libelle]") || b, texte = libelle.textContent;
+    function etat(t) { libelle.textContent = t; setTimeout(function () { libelle.textContent = texte; }, 2500); }
+    if (!navigator.clipboard || !window.ClipboardItem) { etat("Copie impossible sur cet appareil"); return; }
+    // L'élément est créé tout de suite (Safari exige le geste de l'utilisateur), l'image arrive ensuite.
+    navigator.clipboard.write([new ClipboardItem({ "image/png": enPng(b.getAttribute("data-copier-image")) })])
+      .then(function () { etat("Image copiée"); })
+      .catch(function () { etat("Copie impossible"); });
+  });
+})();
