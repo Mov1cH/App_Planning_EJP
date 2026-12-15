@@ -925,8 +925,8 @@ def nom_fichier_calendrier(annee: int, mois: int) -> str:
 def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> bytes:
     """Calendrier mensuel des événements en image JPG (1080 de large, hauteur selon le nombre d'événements).
 
-    Même design que l'image de prédication « bandeau » : en-tête à la couleur de l'église, grille du mois
-    sur fond blanc (jours d'événement en pastille), puis la liste détaillée des événements."""
+    Même design que l'image de prédication « bandeau » : en-tête à la couleur de l'église, puis la liste
+    des événements du mois sur fond blanc."""
     from PIL import Image, ImageDraw, ImageFont
     from app.services import heure_fr
 
@@ -973,11 +973,6 @@ def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> 
 
     # Mise en page verticale
     bande = 430
-    cell_w = (W - 2 * M) / 7
-    cell_h = 100
-    grille_y = bande + 64
-    entete_h = 52
-    fin_grille = grille_y + entete_h + len(cal.semaines) * cell_h
     items = cal.items
     p_titre, p_quand, p_lieu = fonte("Inter-Bold", 38), fonte("Inter-SemiBold", 28), fonte("Inter-Regular", 28)
     lignes_items = []
@@ -986,7 +981,7 @@ def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> 
         lieu = coupe(it.lieu, p_lieu, W - 2 * M - 40, 1) if it.lieu else []
         h = 26 + 38 + len(titre) * 48 + len(lieu) * 38 + 22
         lignes_items.append((it, titre, lieu, h))
-    liste_y = fin_grille + 70
+    liste_y = bande + 40
     H = max(1350, liste_y + 70 + (sum(h for *_, h in lignes_items) if items else 80) + 90)
 
     im = Image.new("RGB", (W, H), blanc)
@@ -1018,33 +1013,6 @@ def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> 
 
     d.text((M - 4, 236), "Événements", font=fonte("InterDisplay-ExtraBold", 112), fill=blanc)
     d.text((M, 366), f"{MOIS_FR[cal.mois]} {cal.annee}", font=fonte("Inter-SemiBold", 40), fill=clair)
-
-    # Grille du mois
-    p_sem, p_num = fonte("Inter-SemiBold", 26), fonte("Inter-Bold", 36)
-    for k, lettre in enumerate(["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]):
-        cx = M + cell_w * (k + 0.5)
-        d.text((cx, grille_y + 18), lettre, font=p_sem, fill=acc if k == 6 else gris, anchor="mm")
-    d.line((M, grille_y + entete_h - 8, W - M, grille_y + entete_h - 8), fill=filet, width=2)
-    for s, semaine in enumerate(cal.semaines):
-        cy = grille_y + entete_h + cell_h * s + cell_h / 2
-        for k, jour in enumerate(semaine):
-            if jour.month != cal.mois:
-                continue
-            cx = M + cell_w * (k + 0.5)
-            du_jour = cal.du_jour(jour)
-            if du_jour:
-                r = 38
-                evt = any(not i.unique for i in du_jour)
-                if evt:
-                    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=acc)
-                    coul = blanc
-                else:  # culte unique seul : pastille claire
-                    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=doux)
-                    coul = acc
-            else:
-                coul = noir
-            d.text((cx, cy), str(jour.day), font=p_num, fill=coul, anchor="mm")
-    d.line((M, fin_grille + 10, W - M, fin_grille + 10), fill=filet, width=2)
 
     # Liste des événements
     y = liste_y
