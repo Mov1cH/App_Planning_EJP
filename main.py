@@ -1664,15 +1664,31 @@ def modifier_evenement(evenement_id: int, request: Request, titre: str = Form(""
 
 
 @app.post("/evenements/{evenement_id}/supprimer")
-def supprimer_evenement(evenement_id: int, request: Request, db: Session = Depends(get_db),
-                        eglise: models.Eglise = Depends(get_current_eglise)):
+def supprimer_evenement(evenement_id: int, request: Request, portee: str = Form("tout"), jour: str = Form(""),
+                        db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    """``portee`` (événements répétés) : « date » (cette date seulement), « suivantes » (celle-ci et les
+    suivantes) ou « tout »."""
     evt = possede(db, models.Evenement, evenement_id, eglise.id)
     if not evt:
         return redirect("/evenements")
-    annee, mois, titre = evt.date.year, evt.date.month, evt.titre
-    db.delete(evt)
+    try:
+        quand = date.fromisoformat(jour.strip()) if evt.repetition else None
+    except ValueError:
+        quand = None
+    annee, mois, titre = (quand or evt.date).year, (quand or evt.date).month, evt.titre
+    if quand and portee == "date":
+        exclus = [x for x in (evt.exclus or "").split(",") if x]
+        if quand.isoformat() not in exclus:
+            exclus.append(quand.isoformat())
+        evt.exclus = ",".join(sorted(exclus))[:5000]
+        flash(request, f"« {titre} » retiré le {_format_date(quand, 'jour')}. Les autres dates restent.")
+    elif quand and portee == "suivantes" and quand > evt.date:
+        evt.repete_jusqu = quand - timedelta(days=1)
+        flash(request, f"« {titre} » retiré à partir du {_format_date(quand, 'jour')}.")
+    else:
+        db.delete(evt)
+        flash(request, f"« {titre} » supprimé du calendrier.")
     db.commit()
-    flash(request, f"« {titre} » supprimé du calendrier.")
     return redirect(f"/evenements?annee={annee}&mois={mois}")
 
 

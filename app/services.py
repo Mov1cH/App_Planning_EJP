@@ -447,7 +447,7 @@ _COLONNES_AJOUTEES = {
     "membres": {"prenom": "VARCHAR", "archive": "BOOLEAN DEFAULT FALSE"},
     "cultes": {"ados": "INTEGER", "enfants": "INTEGER", "nouveaux": "INTEGER", "nouveaux_noms": "TEXT"},
     "sheet_sync": {"effectifs": "TEXT"},
-    "evenements": {"repetition": "VARCHAR", "repete_jusqu": "DATE", "intervalle": "INTEGER"},
+    "evenements": {"repetition": "VARCHAR", "repete_jusqu": "DATE", "intervalle": "INTEGER", "exclus": "TEXT"},
 }
 
 
@@ -762,7 +762,10 @@ def calendrier_mois(db: Session, eglise_id: int, annee: int, mois: int) -> Calen
     for e in evts:
         if e.repetition in REPETITIONS:
             lib = libelle_repetition(e.repetition, e.date, e.intervalle)
+            exclus = set((e.exclus or "").split(","))
             for j in occurrences(e.repetition, e.date, premier, dernier, e.repete_jusqu, e.intervalle):
+                if j.isoformat() in exclus:
+                    continue
                 items.append(ItemCalendrier(j, j, e.titre, e.heure, e.lieu, e.details, e.id, lib))
         else:
             items.append(ItemCalendrier(e.date, max(e.date, e.date_fin or e.date), e.titre, e.heure, e.lieu,

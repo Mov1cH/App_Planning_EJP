@@ -61,9 +61,13 @@
         {% if not it.unique %}
         <span class="ops">
           <a class="icon-btn" href="/evenements?{{ q }}&modifier={{ it.id }}" aria-label="Modifier {{ it.titre }}">{{ icon('pencil') }}</a>
-          <form action="/evenements/{{ it.id }}/supprimer" method="post" data-confirm="« {{ it.titre }} » sera retiré du calendrier{{ ', toutes ses dates comprises' if it.repetition }}." data-confirm-title="Supprimer cet événement ?">
+          {% if it.repetition %}
+          <button class="icon-btn danger" type="button" data-suppr-serie="/evenements/{{ it.id }}/supprimer" data-jour="{{ it.debut.isoformat() }}" data-titre="{{ it.titre }} · {{ it.debut|date_fr('jour') }}" aria-label="Supprimer {{ it.titre }}">{{ icon('trash') }}</button>
+          {% else %}
+          <form action="/evenements/{{ it.id }}/supprimer" method="post" data-confirm="« {{ it.titre }} » sera retiré du calendrier." data-confirm-title="Supprimer cet événement ?">
             <button class="icon-btn danger" type="submit" aria-label="Supprimer {{ it.titre }}">{{ icon('trash') }}</button>
           </form>
+          {% endif %}
         </span>
         {% endif %}
       </li>
@@ -132,9 +136,38 @@
     </form>
   </aside>
 </div>
+<dialog class="dialog" id="suppr-serie" aria-labelledby="suppr-serie-titre">
+  <form method="post" action="">
+    <input type="hidden" name="jour" value="">
+    <div class="dialog-body">
+      <h2 id="suppr-serie-titre">Supprimer un événement répété</h2>
+      <p data-suppr-titre></p>
+    </div>
+    <div class="dialog-foot" style="flex-direction:column;align-items:stretch;gap:8px">
+      <button class="btn btn-danger" name="portee" value="date">Cette date seulement</button>
+      <button class="btn btn-danger" name="portee" value="suivantes">Cette date et les suivantes</button>
+      <button class="btn btn-danger" name="portee" value="tout">Toutes les dates</button>
+      <button class="btn btn-quiet" type="button" data-suppr-fermer>Annuler</button>
+    </div>
+  </form>
+</dialog>
 {% endblock %}
 {% block extra_scripts %}
 <script>
+(function () {
+  var dlg = document.getElementById("suppr-serie");
+  if (!dlg) return;
+  document.querySelectorAll("[data-suppr-serie]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var f = dlg.querySelector("form");
+      f.action = b.getAttribute("data-suppr-serie");
+      f.querySelector("[name=jour]").value = b.getAttribute("data-jour");
+      dlg.querySelector("[data-suppr-titre]").textContent = b.getAttribute("data-titre");
+      dlg.showModal();
+    });
+  });
+  dlg.querySelector("[data-suppr-fermer]").addEventListener("click", function () { dlg.close(); });
+})();
 (function () {
   var sel = document.querySelector("[data-repetition]"), jour = document.getElementById("jour");
   if (!sel || !jour) return;

@@ -159,6 +159,7 @@ class Evenement(Base):
     repetition = Column(String, nullable=True)  # None | "semaine" | "mois_rang" (ex. 2e mardi) | "mois_dernier"
     repete_jusqu = Column(Date, nullable=True)  # dernière date possible de la répétition (facultatif)
     intervalle = Column(Integer, nullable=True)  # tous les N semaines / mois (1 si vide)
+    exclus = Column(Text, nullable=True)  # dates retirées d'un événement répété, ISO séparées par des virgules
 
 
 class CulteHistorique(Base):

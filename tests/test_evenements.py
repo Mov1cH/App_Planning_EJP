@@ -97,3 +97,26 @@ def test_repetition_tous_les_x_mois():
     assert [j.month for j in tous] == [3, 6, 9, 12]
     assert r("semaine", date(2026, 12, 4), date(2026, 12, 1), date(2026, 12, 31), None, 2) == [date(2026, 12, 4), date(2026, 12, 18)]
     assert services.libelle_repetition("mois_dernier", date(2026, 12, 28), 3) == "Le dernier lundi du mois, tous les 3 mois"
+
+
+def test_supprimer_une_date_ou_les_suivantes(tmp_path):
+    c, S, eid = _site(tmp_path)
+    try:
+        _connexion(c)
+        c.post("/evenements", headers=ORIGINE, data={"titre": "Jeunes", "jour": "2026-12-04", "repetition": "semaine"})
+        db = S()
+        evt = db.query(models.Evenement).one()
+
+        def jours(a=2026, m=12):
+            return [i.debut.day for i in services.calendrier_mois(db, eid, a, m).items]
+        c.post(f"/evenements/{evt.id}/supprimer", headers=ORIGINE, data={"portee": "date", "jour": "2026-12-11"})
+        db.expire_all()
+        assert jours() == [4, 18, 25]
+        c.post(f"/evenements/{evt.id}/supprimer", headers=ORIGINE, data={"portee": "suivantes", "jour": "2026-12-25"})
+        db.expire_all()
+        assert jours() == [4, 18] and jours(2027, 1) == []
+        assert 'data-suppr-serie' in c.get("/evenements?annee=2026&mois=12").text
+        c.post(f"/evenements/{evt.id}/supprimer", headers=ORIGINE, data={"portee": "tout", "jour": "2026-12-18"})
+        assert db.query(models.Evenement).count() == 0
+    finally:
+        main.app.dependency_overrides.clear()
