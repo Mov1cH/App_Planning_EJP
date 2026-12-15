@@ -87,3 +87,13 @@ def test_evenements_repetes(tmp_path):
         assert c.get("/evenements/export.jpg?annee=2027&mois=1").status_code == 200
     finally:
         main.app.dependency_overrides.clear()
+
+
+def test_repetition_tous_les_x_mois():
+    r = services.occurrences
+    tous = [j for m in range(1, 13) for j in r("mois_dernier", date(2026, 12, 28), date(2027, m, 1),
+                                                    date(2027, m, 28) if m == 2 else date(2027, m, 30) if m in (4, 6, 9, 11) else date(2027, m, 31),
+                                                    None, 3)]
+    assert [j.month for j in tous] == [3, 6, 9, 12]
+    assert r("semaine", date(2026, 12, 4), date(2026, 12, 1), date(2026, 12, 31), None, 2) == [date(2026, 12, 4), date(2026, 12, 18)]
+    assert services.libelle_repetition("mois_dernier", date(2026, 12, 28), 3) == "Le dernier lundi du mois, tous les 3 mois"

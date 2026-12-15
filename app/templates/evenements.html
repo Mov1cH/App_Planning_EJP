@@ -104,6 +104,14 @@
         <span class="hint">La date ci-dessus est la première fois. Ex. lundi 28 décembre puis « Le dernier lundi de chaque mois ».</span>
       </div>
       <div class="field" data-si-repete{{ ' hidden' if not rep }}>
+        <label class="label" for="intervalle">Tous les</label>
+        <div class="row2" style="align-items:center">
+          <input class="input" type="number" id="intervalle" name="intervalle" min="1" max="24" value="{{ e.intervalle or 1 if e else 1 }}">
+          <span data-unite>{{ 'semaine(s)' if rep == 'semaine' else 'mois' }}</span>
+        </div>
+        <span class="hint">1 = chaque fois, 2 = une fois sur deux, 3 = tous les 3 mois…</span>
+      </div>
+      <div class="field" data-si-repete{{ ' hidden' if not rep }}>
         <label class="label" for="repete_jusqu">Répéter jusqu'au <span class="hint">(facultatif)</span></label>
         <input class="input" type="date" id="repete_jusqu" name="repete_jusqu" value="{{ e.repete_jusqu.isoformat() if e and e.repete_jusqu else '' }}">
       </div>
@@ -139,7 +147,8 @@
       if (m && d && !isNaN(d)) o.textContent = m.replace("{jour}", JOURS[(d.getDay() + 6) % 7]).replace("{rang}", RANGS[Math.floor((d.getDate() - 1) / 7)]);
     });
     var r = !!sel.value;
-    document.querySelector("[data-si-repete]").hidden = !r;
+    document.querySelectorAll("[data-si-repete]").forEach(function (el) { el.hidden = !r; });
+    document.querySelector("[data-unite]").textContent = sel.value === "semaine" ? "semaine(s)" : "mois";
     document.querySelector("[data-si-unique]").hidden = r;
   }
   sel.addEventListener("change", maj); jour.addEventListener("change", maj); maj();
