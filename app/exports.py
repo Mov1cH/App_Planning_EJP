@@ -1012,7 +1012,7 @@ def image_calendrier(nom_eglise: str, couleur: dict, organisation: str, cal) -> 
     d.text((x_nom, M + 46), nom, font=p_nom, fill=mix(acc, blanc, 0.47), anchor="lm")
 
     d.text((M - 4, 236), "Événements", font=fonte("InterDisplay-ExtraBold", 112), fill=blanc)
-    d.text((M, 366), f"{MOIS_FR[cal.mois]} {cal.annee}", font=fonte("Inter-SemiBold", 40), fill=clair)
+    d.text((M, 366), f"{MOIS_FR[cal.mois]} {cal.annee}", font=fonte("Inter-SemiBold", 40), fill=blanc)
 
     # Liste des événements
     y = liste_y
