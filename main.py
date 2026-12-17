@@ -1541,6 +1541,26 @@ def export_pdf(annee: int, mois: int, apercu: bool = False, db: Session = Depend
     )
 
 
+@app.get("/planning/exporter/image")
+def export_planning_image(annee: int, mois: int, db: Session = Depends(get_db), eglise: models.Eglise = Depends(get_current_eglise)):
+    """Le planning du mois en PNG (rendu de la 1re page du PDF), pour le bouton « Copier l'image »."""
+    import io
+    import pypdfium2 as pdfium
+    annee, mois = _mois_valide(annee, mois)
+    planning = services.construire_planning(db, eglise.id, annee, mois)
+    pdf = planning_pdf(eglise.nom_eglise, planning, _couleur_eglise(eglise),
+                       services.prochain_dimanche(), organisation_de(eglise)["cle"])
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        image = doc[0].render(scale=2.5).to_pil()
+    finally:
+        doc.close()
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, "PNG", optimize=True)
+    return Response(content=buf.getvalue(), media_type="image/png", headers={
+        "Content-Disposition": f'inline; filename="{nom_fichier(eglise.nom_eglise, planning, "png")}"',
+        "Cache-Control": "private, no-store"})
+
 def _couleur_eglise(eglise):
     return config.COULEURS.get(eglise.couleur or organisation_de(eglise)["couleur"], config.COULEURS[config.COULEUR_DEFAUT])
 

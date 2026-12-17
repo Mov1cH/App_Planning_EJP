@@ -89,6 +89,7 @@
     <span class="dr-save-state" id="dr-state" aria-live="polite">{{ 'Enregistré' if deja_enregistre else 'Pas encore enregistré pour cette date' }}</span>
     <a class="btn" href="/deroule/jour-j?date_str={{ jour.isoformat() }}">Mode jour J</a>
     <button class="btn" type="button" id="dr-save">Enregistrer</button>
+    <button class="btn" type="button" id="dr-copy">{{ icon('file') }} <span data-libelle>Copier l'image</span></button>
     <button class="btn btn-acc" type="button" id="dr-export">{{ icon('download') }} Télécharger l'image</button>
   </div>
 </div>
@@ -507,6 +508,26 @@
     if (dirty) save();
     (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { return pret; }).then(run).then(done)
       .catch(function (e) { done(); $("dr-state").textContent = "L'image n'a pas pu être créée (" + ((e && e.message) || "erreur") + "). Réessayez."; });
+  });
+
+  // Copier l'affiche dans le presse-papier (PNG) pour la coller dans WhatsApp, Messages…
+  $("dr-copy").addEventListener("click", function () {
+    var btn = this, libelle = btn.querySelector("[data-libelle]"), texte = libelle.textContent;
+    function etat(t) { btn.classList.remove("is-loading"); libelle.textContent = t; setTimeout(function () { libelle.textContent = texte; }, 2500); }
+    if (!navigator.clipboard || !window.ClipboardItem) { etat("Copie impossible sur cet appareil"); return; }
+    btn.classList.add("is-loading");
+    var opts = { backgroundColor: "#ffffff", pixelRatio: 2, cacheBust: true, width: 1080, height: 1550, style: { transform: "none" } };
+    var imgs = Array.prototype.slice.call(activePoster().querySelectorAll("img"));
+    var png = (document.fonts ? document.fonts.ready : Promise.resolve())
+      .then(function () { return Promise.all(imgs.map(function (i) { return i.decode ? i.decode().catch(function () {}) : null; })); })
+      .then(function () { return window.htmlToImage.toBlob(activePoster(), opts).catch(function () { return null; }); })
+      .then(function () { return window.htmlToImage.toBlob(activePoster(), opts); })
+      .then(function (b) { if (!b) throw new Error("png"); return b; });
+    if (dirty) save();
+    // L'élément est créé tout de suite (Safari exige le geste de l'utilisateur), l'image arrive ensuite.
+    navigator.clipboard.write([new ClipboardItem({ "image/png": png })])
+      .then(function () { etat("Image copiée"); })
+      .catch(function () { etat("Copie impossible"); });
   });
 
   window.addEventListener("beforeunload", function (ev) { if (dirty) { ev.preventDefault(); ev.returnValue = ""; } });
